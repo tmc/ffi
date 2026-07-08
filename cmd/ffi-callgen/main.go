@@ -1,0 +1,390 @@
+// Ffi-callgen generates the calls package: exported, well-typed, zero-allocation
+// wrappers over github.com/tmc/ffi's Call and CallFloat, one per fixed argument
+// shape. A caller who knows a C function's shape at compile time (say "two ints
+// then one C float returning a C float") calls the matching wrapper —
+// [calls.Call2Float32x1] — and never touches a [ffi.MaxArgs] array, a
+// math.Float32bits, or a float-position mask.
+//
+// The output file (calls.go by default) is driven by a declarative config: each
+// [pattern] entry names one family of wrappers and describes its integer-argument
+// range, float-argument count and width, and layout. Built in, [defaultConfig]
+// covers ordinary math and libc calls; pass -config to supply your own pattern set
+// as JSON instead. To add a shape, add a pattern and re-run. The design is ported
+// from ebitengine/purego's genfastfunc.go, retargeted from purego's internal
+// RegisterFunc fast path onto ffi's public Call/CallFloat.
+//
+//	ffi-callgen                        # defaultConfig -> calls.go
+//	ffi-callgen -config patterns.json  # custom pattern set
+//	ffi-callgen -config patterns.json -o out.go
+//
+// The JSON config mirrors the config struct, e.g.:
+//
+//	{
+//	  "maxIntArgs": 8,
+//	  "patterns": [
+//	    {"name": "IntOnly", "maxInts": -1},
+//	    {"name": "TrailingFloat64x1", "maxInts": -1, "numFloats": 1, "floatBits": 64, "layout": "trailing"}
+//	  ]
+//	}
+//
+// maxInts of -1 means "up to maxIntArgs". Every pattern is validated (float width
+// 32 or 64, layout trailing/interleaved, at most 8 floats, at most ffi.MaxArgs=32
+// total words) before any code is emitted, so an unrepresentable shape is a clear
+// error rather than a miscalling wrapper.
+//
+// Wrapper names read <Call><ints>[<Layout>Float<bits>x<count>]:
+//
+//	Call2                two integer words, integer result
+//	Call2Float32x1       two ints then one trailing C float (float32), float result
+//	Call1Float64x2       one int then two trailing C doubles (float64)
+//	Call2InterleavedFloat32x1  one C float between integer words
+//
+// Every wrapper is allocation-free: it fills a stack [ffi.MaxArgs]uintptr, encodes
+// float bits inline, and calls Call (integer or void result) or CallFloat (float
+// result) with a compile-time-constant argument count and float mask.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/format"
+	"log"
+	"os"
+	"text/template"
+)
+
+// maxFloatArgs and maxTotalArgs bound a representable pattern: ffi passes at most 8
+// floating-point arguments (the register-file width) and MaxArgs=32 words total.
+const (
+	maxFloatArgs = 8
+	maxTotalArgs = 32 // ffi.MaxArgs
+)
+
+// config describes every wrapper family the generator emits. Its JSON form is the
+// -config file.
+type config struct {
+	MaxIntArgs int       `json:"maxIntArgs"` // largest integer-argument count to emit (per pattern)
+	Patterns   []pattern `json:"patterns"`   // families to emit, in output order
+}
+
+// pattern is one family of wrappers sharing a float shape, expanded across its
+// integer-argument range.
+type pattern struct {
+	Name      string `json:"name"`      // "IntOnly", "TrailingFloat32x1", "InterleavedFloat32x1"
+	MinInts   int    `json:"minInts"`   // smallest integer-argument count (0 = from zero)
+	MaxInts   int    `json:"maxInts"`   // largest integer-argument count (-1 = config.MaxIntArgs)
+	NumFloats int    `json:"numFloats"` // float-argument count (0 = integer-only family)
+	FloatBits int    `json:"floatBits"` // 32 or 64 (0 for integer-only)
+	Layout    string `json:"layout"`    // "trailing", "interleaved" ("" for integer-only)
+}
+
+// defaultConfig is ported from purego's genfastfunc defaultConfig: the shapes that
+// cover ordinary math and libc calls without a combinatorial explosion.
+var defaultConfig = config{
+	MaxIntArgs: 4,
+	Patterns: []pattern{
+		{Name: "IntOnly", MinInts: 0, MaxInts: -1, NumFloats: 0},
+		{Name: "TrailingFloat32x1", MinInts: 0, MaxInts: -1, NumFloats: 1, FloatBits: 32, Layout: "trailing"},
+		{Name: "TrailingFloat64x1", MinInts: 0, MaxInts: -1, NumFloats: 1, FloatBits: 64, Layout: "trailing"},
+		{Name: "TrailingFloat32x2", MinInts: 0, MaxInts: -1, NumFloats: 2, FloatBits: 32, Layout: "trailing"},
+		{Name: "TrailingFloat64x2", MinInts: 0, MaxInts: -1, NumFloats: 2, FloatBits: 64, Layout: "trailing"},
+		{Name: "InterleavedFloat32x1", MinInts: 1, MaxInts: -1, NumFloats: 1, FloatBits: 32, Layout: "interleaved"},
+		{Name: "InterleavedFloat64x1", MinInts: 1, MaxInts: -1, NumFloats: 1, FloatBits: 64, Layout: "interleaved"},
+	},
+}
+
+func main() {
+	log.SetFlags(0)
+	log.SetPrefix("ffi-callgen: ")
+	configPath := flag.String("config", "", "JSON pattern config (default: built-in defaultConfig)")
+	out := flag.String("o", "calls.go", "output file")
+	flag.Parse()
+
+	cfg := defaultConfig
+	if *configPath != "" {
+		c, err := loadConfig(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		cfg = c
+	}
+	resolve(&cfg)
+	if err := validate(cfg); err != nil {
+		log.Fatal(err)
+	}
+
+	wrappers := expand(cfg)
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, wrappers); err != nil {
+		log.Fatalf("template: %v", err)
+	}
+	src, err := format.Source(buf.Bytes())
+	if err != nil {
+		log.Fatalf("gofmt: %v\n%s", err, buf.String())
+	}
+	if err := os.WriteFile(*out, src, 0o644); err != nil {
+		log.Fatalf("write %s: %v", *out, err)
+	}
+}
+
+// loadConfig reads and decodes a JSON pattern config, rejecting unknown fields so a
+// typo is an error rather than a silently ignored key.
+func loadConfig(path string) (config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return config{}, err
+	}
+	defer f.Close()
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	var c config
+	if err := dec.Decode(&c); err != nil {
+		return config{}, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return c, nil
+}
+
+// resolve expands each pattern's MaxInts == -1 sentinel to the config's MaxIntArgs.
+func resolve(cfg *config) {
+	for i := range cfg.Patterns {
+		if cfg.Patterns[i].MaxInts == -1 {
+			cfg.Patterns[i].MaxInts = cfg.MaxIntArgs
+		}
+	}
+}
+
+// validate rejects a config that would produce an unrepresentable or miscalling
+// wrapper, before any code is generated.
+func validate(cfg config) error {
+	if cfg.MaxIntArgs < 0 || cfg.MaxIntArgs > maxTotalArgs {
+		return fmt.Errorf("maxIntArgs %d out of range [0, %d]", cfg.MaxIntArgs, maxTotalArgs)
+	}
+	if len(cfg.Patterns) == 0 {
+		return fmt.Errorf("config has no patterns")
+	}
+	for _, p := range cfg.Patterns {
+		if p.Name == "" {
+			return fmt.Errorf("pattern with no name")
+		}
+		if p.MinInts < 0 || p.MaxInts < p.MinInts {
+			return fmt.Errorf("%s: invalid integer range [%d, %d]", p.Name, p.MinInts, p.MaxInts)
+		}
+		switch p.Layout {
+		case "", "trailing", "interleaved":
+		default:
+			return fmt.Errorf("%s: unknown layout %q (want trailing or interleaved)", p.Name, p.Layout)
+		}
+		if p.NumFloats == 0 {
+			if p.FloatBits != 0 || p.Layout == "interleaved" {
+				return fmt.Errorf("%s: integer-only pattern must have floatBits 0 and no interleaved layout", p.Name)
+			}
+			continue
+		}
+		if p.FloatBits != 32 && p.FloatBits != 64 {
+			return fmt.Errorf("%s: floatBits must be 32 or 64, got %d", p.Name, p.FloatBits)
+		}
+		if p.NumFloats > maxFloatArgs {
+			return fmt.Errorf("%s: %d float arguments exceeds the maximum of %d", p.Name, p.NumFloats, maxFloatArgs)
+		}
+		if p.Layout == "interleaved" {
+			if p.NumFloats != 1 {
+				return fmt.Errorf("%s: interleaved layout supports exactly 1 float, got %d", p.Name, p.NumFloats)
+			}
+			if p.MinInts < 1 {
+				return fmt.Errorf("%s: interleaved layout needs at least 1 integer (minInts >= 1)", p.Name)
+			}
+		}
+		if total := p.MaxInts + p.NumFloats; total > maxTotalArgs {
+			return fmt.Errorf("%s: %d total arguments exceeds ffi.MaxArgs (%d)", p.Name, total, maxTotalArgs)
+		}
+	}
+	return nil
+}
+
+// arg is one wrapper parameter: an integer word or a float of a given width.
+type arg struct {
+	Name  string // "a1", "f1"
+	Type  string // "uintptr", "float32", "float64"
+	Float bool
+	Pos   int // positional index in the ffi.Call args array
+}
+
+// wrapper is one fully-resolved function to emit.
+type wrapper struct {
+	Name     string // "Call2Float32x1"
+	Doc      string // one-line summary
+	Params   []arg  // in declared (call) order
+	N        int    // total argument count (Params less fn)
+	Mask     uint32 // float-position bitmask for ffi.Call
+	Result   string // "uintptr", "float32", "float64", or "" for void
+	FloatRet bool
+}
+
+// expand turns the config into the flat, ordered list of wrappers to emit.
+func expand(cfg config) []wrapper {
+	var out []wrapper
+	for _, p := range cfg.Patterns {
+		for ni := p.MinInts; ni <= p.MaxInts; ni++ {
+			out = append(out, build(p, ni))
+		}
+	}
+	return out
+}
+
+// build resolves one wrapper: pattern p with ni integer arguments.
+func build(p pattern, ni int) wrapper {
+	ftype := "float32"
+	if p.FloatBits == 64 {
+		ftype = "float64"
+	}
+
+	var params []arg
+	var mask uint32
+	switch p.Layout {
+	case "", "trailing":
+		// Integer words first, then the float arguments.
+		for i := range ni {
+			params = append(params, arg{Name: fmt.Sprintf("a%d", i+1), Type: "uintptr", Pos: len(params)})
+		}
+		for i := range p.NumFloats {
+			pos := len(params)
+			mask |= 1 << uint(pos)
+			params = append(params, arg{Name: fmt.Sprintf("f%d", i+1), Type: ftype, Float: true, Pos: pos})
+		}
+	case "interleaved":
+		// One float positioned after the first integer, then the rest of the ints.
+		// (NumFloats is 1 for the interleaved patterns.)
+		params = append(params, arg{Name: "a1", Type: "uintptr", Pos: 0})
+		pos := len(params)
+		mask |= 1 << uint(pos)
+		params = append(params, arg{Name: "f1", Type: ftype, Float: true, Pos: pos})
+		for i := 1; i < ni; i++ {
+			params = append(params, arg{Name: fmt.Sprintf("a%d", i+1), Type: "uintptr", Pos: len(params)})
+		}
+	}
+
+	w := wrapper{
+		Name:   "Call" + wrapperSuffix(p, ni),
+		Params: params,
+		N:      len(params),
+		Mask:   mask,
+	}
+	if p.NumFloats > 0 {
+		w.Result = ftype
+		w.FloatRet = true
+	} else {
+		w.Result = "uintptr"
+	}
+	w.Doc = docLine(w, p, ni)
+	return w
+}
+
+// wrapperSuffix builds the name suffix after "Call": the integer count, then the
+// float shape for float-bearing patterns.
+func wrapperSuffix(p pattern, ni int) string {
+	suffix := fmt.Sprintf("%d", ni)
+	if p.NumFloats == 0 {
+		return suffix
+	}
+	layout := ""
+	if p.Layout == "interleaved" {
+		layout = "Interleaved"
+	}
+	return suffix + fmt.Sprintf("%sFloat%dx%d", layout, p.FloatBits, p.NumFloats)
+}
+
+func docLine(w wrapper, p pattern, ni int) string {
+	ints := fmt.Sprintf("%d integer argument word(s)", ni)
+	if p.NumFloats == 0 {
+		return fmt.Sprintf("%s calls fn with %s and returns the integer result.", w.Name, ints)
+	}
+	ctype := "float"
+	if p.FloatBits == 64 {
+		ctype = "double"
+	}
+	where := "trailing"
+	if p.Layout == "interleaved" {
+		where = "interleaved"
+	}
+	return fmt.Sprintf("%s calls fn with %s and %d %s C %s(s) and returns the %s result.",
+		w.Name, ints, p.NumFloats, where, ctype, ctype)
+}
+
+var funcs = template.FuncMap{
+	"encode": encode,
+	"hexmask": func(m uint32) string {
+		if m == 0 {
+			return "0"
+		}
+		return fmt.Sprintf("0b%b", m)
+	},
+}
+
+// encode is the argument-assignment line for one parameter: a float is stored as
+// its IEEE-754 bits, an integer word verbatim.
+func encode(a arg) string {
+	if a.Float {
+		if a.Type == "float32" {
+			return fmt.Sprintf("args[%d] = uintptr(math.Float32bits(%s))", a.Pos, a.Name)
+		}
+		return fmt.Sprintf("args[%d] = uintptr(math.Float64bits(%s))", a.Pos, a.Name)
+	}
+	return fmt.Sprintf("args[%d] = %s", a.Pos, a.Name)
+}
+
+var tmpl = template.Must(template.New("calls").Funcs(funcs).Parse(`// Code generated by ffi-callgen; DO NOT EDIT.
+
+// Package calls provides exported, well-typed, zero-allocation wrappers over
+// github.com/tmc/ffi's Call and CallFloat, one per fixed C argument shape.
+//
+// Each wrapper takes the C function pointer (from ffi.Sym) followed by real Go
+// argument types, so callers never build a [ffi.MaxArgs] array or a float-position
+// mask by hand. Names read Call<ints>[<Layout>Float<bits>x<count>]: Call2 is two
+// integer words returning an integer; Call2Float32x1 is two ints then one trailing
+// C float (float32) returning a float; Call1InterleavedFloat64x1 places one C
+// double between integer words. Integer words are uintptr — convert any integer or
+// pointer argument to uintptr at the call site. Every wrapper is allocation-free.
+//
+// Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr in
+// a call argument is kept alive and unmoved for the duration of the call. Callers
+// therefore do not need a separate runtime.KeepAlive for pointers passed directly as
+// wrapper arguments. (The lower-level ffi.Call/ffi.CallFloat do not pin; callers
+// laundering pointers through those, or storing them off the argument list, still
+// follow the ffi.Call contract and are checked by cmd/ffivet.)
+//
+// This file is generated by cmd/ffi-callgen; edit the pattern config there and
+// re-run go generate, do not edit here.
+package calls
+
+import (
+	"math"
+
+	"github.com/tmc/ffi"
+)
+{{range .}}
+// {{.Doc}}
+//
+//go:uintptrescapes
+func {{.Name}}(fn uintptr{{range .Params}}, {{.Name}} {{.Type}}{{end}}){{if .Result}} {{.Result}}{{end}} {
+	var args [ffi.MaxArgs]uintptr
+{{- range .Params}}
+	{{encode .}}
+{{- end}}
+{{- if .FloatRet}}
+	_, rf1 := ffi.CallFloat(fn, {{.N}}, &args, {{hexmask .Mask}})
+{{- if eq .Result "float32"}}
+	return math.Float32frombits(uint32(rf1))
+{{- else}}
+	return math.Float64frombits(uint64(rf1))
+{{- end}}
+{{- else if .Result}}
+	r1, _, _ := ffi.Call(fn, {{.N}}, &args, {{hexmask .Mask}})
+	return {{.Result}}(r1)
+{{- else}}
+	ffi.Call(fn, {{.N}}, &args, {{hexmask .Mask}})
+{{- end}}
+}
+{{end}}`))

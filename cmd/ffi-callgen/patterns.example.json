@@ -1,0 +1,12 @@
+{
+  "maxIntArgs": 4,
+  "patterns": [
+    {"name": "IntOnly", "minInts": 0, "maxInts": -1, "numFloats": 0},
+    {"name": "TrailingFloat32x1", "minInts": 0, "maxInts": -1, "numFloats": 1, "floatBits": 32, "layout": "trailing"},
+    {"name": "TrailingFloat64x1", "minInts": 0, "maxInts": -1, "numFloats": 1, "floatBits": 64, "layout": "trailing"},
+    {"name": "TrailingFloat32x2", "minInts": 0, "maxInts": -1, "numFloats": 2, "floatBits": 32, "layout": "trailing"},
+    {"name": "TrailingFloat64x2", "minInts": 0, "maxInts": -1, "numFloats": 2, "floatBits": 64, "layout": "trailing"},
+    {"name": "InterleavedFloat32x1", "minInts": 1, "maxInts": -1, "numFloats": 1, "floatBits": 32, "layout": "interleaved"},
+    {"name": "InterleavedFloat64x1", "minInts": 1, "maxInts": -1, "numFloats": 1, "floatBits": 64, "layout": "interleaved"}
+  ]
+}
