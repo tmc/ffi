@@ -1,4 +1,4 @@
-//go:build !386 && !arm && !ppc64le && (darwin || freebsd || linux || netbsd)
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
 package ffi
 
@@ -16,7 +16,7 @@ func BenchmarkDirectGeneratedSite(b *testing.B) {
 	fn, _ := purego.Dlsym(h, "imix4f")
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		var ints [maxArgs]uintptr
+		var ints [MaxArgs]uintptr
 		var floats [8]uintptr
 		ints[0], ints[1], ints[2], ints[3] = 1, 2, 3, 4
 		floats[0] = uintptr(math.Float32bits(0.5))
@@ -27,7 +27,7 @@ func BenchmarkDirectGeneratedSite(b *testing.B) {
 func TestDirectGeneratedSite(t *testing.T) {
 	h := buildLibB(t)
 	fn, _ := purego.Dlsym(h, "imix4f")
-	var ints [maxArgs]uintptr
+	var ints [MaxArgs]uintptr
 	var floats [8]uintptr
 	ints[0], ints[1], ints[2], ints[3] = 1, 2, 3, 4
 	floats[0] = uintptr(math.Float32bits(0.5))

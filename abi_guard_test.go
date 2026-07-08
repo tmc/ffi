@@ -3,7 +3,7 @@
 // contract, or the sync.Pool recycle behavior drifts from what this package
 // assumes. Run it on every supported architecture in CI.
 
-//go:build !386 && !arm && !ppc64le && (darwin || freebsd || linux || netbsd)
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
 package ffi
 
@@ -18,56 +18,58 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// TestABILayout pins the shadow struct size. purego.syscallArgs is
-// fn + 32 int slots + 8 float slots + arm64_r8 = 42 words. If upstream changes
-// the field count, this fails before any wrong-result silently ships.
+// TestABILayout pins the shadow struct size AND the offsets of the region
+// boundaries. purego.syscallArgs is fn + 32 int slots + 8 float slots + arm64_r8 =
+// 42 words. Every field is a uintptr, so a size check alone cannot catch a field
+// reorder (e.g. floats moved ahead of ints) that would silently swap the integer
+// and float register files. The offset assertions catch that: purego's assembly
+// reads f1 at word 33 and arm64_r8 at word 41, so if those move, this fails before
+// any wrong-result ships.
 func TestABILayout(t *testing.T) {
+	const word = unsafe.Sizeof(uintptr(0))
 	const wantWords = 1 + 32 + 8 + 1 // fn, a1..a32, f1..f8, arm64_r8
-	if got := unsafe.Sizeof(syscallArgs{}); got != wantWords*unsafe.Sizeof(uintptr(0)) {
+	if got := unsafe.Sizeof(syscallArgs{}); got != wantWords*word {
 		t.Fatalf("syscallArgs size = %d bytes, want %d; purego layout changed — update the shadow struct",
-			got, wantWords*int(unsafe.Sizeof(uintptr(0))))
+			got, wantWords*int(word))
+	}
+	var s syscallArgs
+	for _, c := range []struct {
+		name string
+		off  uintptr
+		want uintptr // in words
+	}{
+		{"a1", unsafe.Offsetof(s.a1), 1},
+		{"f1", unsafe.Offsetof(s.f1), 33},
+		{"arm64_r8", unsafe.Offsetof(s.arm64_r8), 41},
+	} {
+		if got := c.off / word; got != c.want {
+			t.Errorf("Offsetof(%s) = word %d, want %d; purego reordered fields — update the shadow struct",
+				c.name, got, c.want)
+		}
 	}
 }
 
-// buildLib compiles a tiny C library exercising the shapes the bridge relies on.
-func buildLib(t *testing.T) uintptr {
-	t.Helper()
-	dir := t.TempDir()
-	src := filepath.Join(dir, "guard.c")
-	const code = `
-#include <stdint.h>
-// mixed int + trailing float: the case SyscallN cannot express.
-double mix4f(int64_t a1, int64_t a2, int64_t a3, int64_t a4, double f1) {
-    return (double)(a1 + a2*10 + a3*100 + a4*1000) + f1;
+// TestTrampolinePopulated confirms purego's init actually populated the linkname'd
+// trampoline address. A zero here (e.g. a broken CGO-mode init) would otherwise
+// surface as a null jump inside cgocall on the first real call.
+func TestTrampolinePopulated(t *testing.T) {
+	if syscallXABI0 == 0 {
+		t.Fatal("syscallXABI0 == 0: purego trampoline address not populated")
+	}
 }
-// 15 ints: exercises the maxArgs path (>8 register args spill to stack).
+
+// buildLib compiles a library with sum15, a 15-int function that exercises the
+// maxArgs path (>8 register args spill to the stack) and lands its result in the
+// integer return lane.
+func buildLib(t *testing.T) uintptr {
+	return buildLibNamed(t, `
+#include <stdint.h>
 int64_t sum15(int64_t a1,int64_t a2,int64_t a3,int64_t a4,int64_t a5,
               int64_t a6,int64_t a7,int64_t a8,int64_t a9,int64_t a10,
               int64_t a11,int64_t a12,int64_t a13,int64_t a14,int64_t a15){
     return a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15;
 }
-`
-	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ext := ".so"
-	if runtime.GOOS == "darwin" {
-		ext = ".dylib"
-	}
-	lib := filepath.Join(dir, "libguard"+ext)
-	cc := os.Getenv("CC")
-	if cc == "" {
-		cc = "cc"
-	}
-	out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput()
-	if err != nil {
-		t.Fatalf("cc: %v\n%s", err, out)
-	}
-	h, err := purego.Dlopen(lib, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h
+`)
 }
 
 // TestABIReuse calls twice through the funnel; both results must be correct. This
@@ -80,7 +82,7 @@ func TestABIReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		var ints [maxArgs]uintptr
+		var ints [MaxArgs]uintptr
 		for k := 0; k < 15; k++ {
 			ints[k] = uintptr(k + 1) // 1..15, sum = 120
 		}
@@ -99,7 +101,7 @@ func TestABIZeroAlloc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ints [maxArgs]uintptr
+	var ints [MaxArgs]uintptr
 	ints[0] = 1
 	allocs := testing.AllocsPerRun(1000, func() {
 		callNTest(sum15, &ints, 1.0)

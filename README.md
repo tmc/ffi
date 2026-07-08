@@ -18,6 +18,8 @@ the platform C ABI, while allocating nothing per call.
 
 ```go
 import (
+	"math"
+
 	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
@@ -30,13 +32,16 @@ var ints [ffi.MaxArgs]uintptr
 var floats [8]uintptr
 floats[0] = uintptr(math.Float32bits(2))
 floats[1] = uintptr(math.Float32bits(10))
-r1, _, _ := ffi.CallN(powf, &ints, &floats, 0)
-_ = math.Float32frombits(uint32(r1)) // result decoding is caller's job
+_, _, rf1 := ffi.CallNFloat(powf, &ints, &floats, 0)
+result := math.Float32frombits(uint32(rf1)) // 1024
 ```
 
-For a trailing-float signature there are thin conveniences: `Call0Float32`,
-`Call0Float64`, `Call4Float32`, `Call8Float32`. Generated hot paths can call
-`CallN` directly with inline fixed arrays and stay allocation-free.
+A C function's floating-point result comes back in an FP register, so use
+`CallNFloat` (which returns the FP result lane) for float-returning functions and
+`CallN` for integer-returning ones. For a trailing-float signature there are thin
+conveniences: `Call0Float32`, `Call0Float64`, `Call4Float32`, `Call8Float32`.
+Generated hot paths can call `CallN`/`CallNFloat` directly with inline fixed arrays
+and stay allocation-free.
 
 ## How it works
 
@@ -85,8 +90,9 @@ guarantee**:
 - the `syscallXABI0` trampoline contract.
 
 It is therefore **pinned to an exact purego version** (see `go.mod`), and
-`abi_guard_test.go` fails loudly on drift (struct size, pool recycle, ABI result).
-Bump the pinned version deliberately and re-run the guard suite.
+`abi_guard_test.go` fails loudly on drift (struct size, field offsets, pool
+recycle, ABI result). Bump the pinned version deliberately and re-run the guard
+suite.
 
 `syscallXABI0` and the `syscallArgs` layout have been stable since
 ebitengine/purego#431 (v0.11.0-alpha.2), but the funnel's pool contract changed
@@ -94,16 +100,27 @@ within the v0.11 alpha series (#452 removed the pool, #457 restored it and fixed
 recycle-aliasing bug), which is why the coupling is versioned rather than treated
 as a stable API.
 
+The pin is a `go.mod` *minimum*, not a lock: under minimal version selection a
+consumer whose module graph requires a newer purego will build against that newer
+version, and the guard tests — which run here, not in downstream builds — will not
+catch a layout change. Downstream consumers that care should run this module's
+guard suite against their selected purego version in their own CI.
+
 ## Testing — run BOTH CGO modes
 
-`syscallXABI0` is populated differently by purego at init under
-`CGO_ENABLED=1` (from `cgo.SyscallXABI0`) vs `CGO_ENABLED=0` (from the fakecgo
-assembly). Consumers may build either way, so CI must exercise both:
+The `syscallXABI0` trampoline address is the same in both CGO modes (it is fixed
+at link time by a `DATA` directive in purego's per-arch assembly). What differs is
+the runtime/fakecgo thread bootstrap that `runtime.cgocall` relies on. Because
+consumers may build either way, CI must exercise both:
 
     CGO_ENABLED=1 go test ./...
     CGO_ENABLED=0 go test ./...
 
 ## Supported platforms
 
-darwin, linux, freebsd, netbsd on amd64/arm64/loong64/riscv64/s390x.
-Not supported: Windows, 386, arm, ppc64le.
+darwin, freebsd, linux, netbsd on amd64 and arm64.
+
+Not supported: Windows, 386, arm, ppc64le. loong64, riscv64, and s390x are
+deliberately excluded: their `float32` argument encoding differs (big-endian
+high-half on s390x; NaN-boxing on loong64/riscv64) and is not yet handled or
+tested here, so a `float32` call would silently miscompute.

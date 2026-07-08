@@ -3,4 +3,4 @@
 // least one assembly file, or the compiler rejects the missing body. This stub
 // satisfies that requirement without defining anything.
 
-//go:build !386 && !arm && !ppc64le && (darwin || freebsd || linux || netbsd)
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)

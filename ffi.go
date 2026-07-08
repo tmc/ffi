@@ -15,22 +15,33 @@
 //     a C function pointer with the libcCall convention. purego linknames it too.
 //   - purego.syscallXABI0 — the address of purego's assembly trampoline
 //     (syscallX), which reads a *syscallArgs by field offset and invokes the C
-//     function. purego populates this at init from the cgo or fakecgo path, so it
-//     is correct under both CGO_ENABLED=1 and =0.
+//     function. purego fixes this address at link time via a DATA directive in its
+//     per-arch assembly, so it is the same under CGO_ENABLED=1 and =0; only the
+//     runtime/fakecgo thread bootstrap behind runtime.cgocall differs.
 //
 // Neither symbol carries a compatibility guarantee. This package is pinned to an
 // exact purego version and guarded by abi_guard_test.go, which fails loudly if the
 // syscallArgs layout or trampoline contract drifts.
 //
 // Load and resolve C symbols with purego directly ([purego.Dlopen],
-// [purego.Dlsym]); pass the resulting function pointer to [CallN].
+// [purego.Dlsym]); pass the resulting function pointer to [CallN] or [CallNFloat].
+//
+// # Limits
+//
+// At most 8 floating-point arguments are supported (the register-file width);
+// unlike integer arguments, floats do not spill to the stack. Variadic C functions
+// that take floating-point arguments cannot be called on amd64: the System V ABI
+// requires AL to hold the number of vector registers used, and the trampoline
+// hardcodes it to zero.
 //
 // # Supported platforms
 //
-// darwin, freebsd, linux, and netbsd on amd64, arm64, loong64, riscv64, and s390x.
-// Windows, 386, arm, and ppc64le are not supported.
+// darwin, freebsd, linux, and netbsd on amd64 and arm64. Other GOARCHs are
+// excluded: loong64, riscv64, and s390x need float32-specific argument encoding
+// (NaN-boxing or big-endian high-half placement) that this package does not yet
+// implement, and Windows, 386, arm, and ppc64le are unsupported by design.
 
-//go:build !386 && !arm && !ppc64le && (darwin || freebsd || linux || netbsd)
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
 package ffi
 
@@ -54,8 +65,6 @@ type syscallArgs struct {
 // MaxArgs is the maximum number of integer arguments [CallN] accepts.
 const MaxArgs = 32
 
-const maxArgs = MaxArgs
-
 //go:linkname runtime_cgocall runtime.cgocall
 func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
 
@@ -66,25 +75,22 @@ var syscallXABI0 uintptr
 // control Get/Put and stay allocation-free.
 var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
 
-// CallN calls the C function fn with integer arguments from ints and
-// floating-point argument bit patterns from floats (a float64 in the full word, a
-// float32 in the low 32 bits on the little-endian targets), passing them in
-// separate register files so mixed int/float signatures are called correctly. It
-// returns the first three integer result registers (r3 is errno only on the OS and
-// cgo configurations that provide it) and performs no heap allocation. r8 is the
-// arm64 AAPCS indirect-result pointer for large struct returns; pass 0 otherwise.
+// call is the single marshalling core. It fills a pooled shadow struct, invokes
+// purego's trampoline, and returns the first two integer result registers, the
+// errno slot, and the first floating-point result register. CallN and CallNFloat
+// are thin wrappers over it, so the ABI-critical struct literal lives in one place.
 //
-// fn must be non-zero and ints and floats must be non-nil; CallN panics
-// otherwise. Generated callers always pass non-nil fixed arrays.
-func CallN(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, r3 uintptr) {
+// The caller must keep alive any Go memory referenced by an integer argument for
+// the duration of the call; see [CallN].
+func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, r3, rf1 uintptr) {
 	if fn == 0 {
 		panic("ffi: fn is zero")
 	}
 	if ints == nil {
-		panic("ffi: CallN called with nil integer arguments")
+		panic("ffi: call with nil integer arguments")
 	}
 	if floats == nil {
-		panic("ffi: CallN called with nil floating-point arguments")
+		panic("ffi: call with nil floating-point arguments")
 	}
 	s := argsPool.Get().(*syscallArgs)
 	*s = syscallArgs{
@@ -102,7 +108,44 @@ func CallN(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (
 		arm64_r8: r8,
 	}
 	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
-	r1, r2, r3 = s.a1, s.a2, s.a3
+	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
 	argsPool.Put(s)
+	return
+}
+
+// CallN calls the C function fn with integer arguments from ints and
+// floating-point argument bit patterns from floats, passing them in separate
+// register files so mixed int/float signatures are called correctly. A float64 is
+// the full word of a floats entry; a float32 is its low 32 bits (see
+// [math.Float32bits]). It returns the first two integer result registers and the
+// errno slot, and performs no heap allocation.
+//
+// For a C function that returns a floating-point value, use [CallNFloat]: the
+// float result is delivered in a separate register that CallN does not report.
+//
+// r3 holds errno only on darwin; on the other supported platforms the trampoline
+// does not write it, so r3 is unspecified there — do not read it as errno. r8 is
+// the arm64 AAPCS indirect-result pointer for large struct returns; pass 0
+// otherwise.
+//
+// The garbage collector does not treat a uintptr as a reference. If an integer
+// argument is a Go pointer laundered through uintptr(unsafe.Pointer(x)), the
+// caller must keep x alive across the call (with [runtime.KeepAlive] or a pinned
+// [runtime.Pinner]); otherwise the GC may move or free it mid-call. Pointers into
+// C memory need no such care. The ffivet analyzer (cmd/ffivet) flags violations.
+//
+// fn must be non-zero and ints and floats must be non-nil; CallN panics otherwise.
+func CallN(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, r3 uintptr) {
+	r1, r2, r3, _ = call(fn, ints, floats, r8)
+	return
+}
+
+// CallNFloat is like [CallN] but also returns the first floating-point result
+// register's bits, for C functions that return a float32 or float64. Decode a
+// float64 result with [math.Float64frombits](rf1); a float32 result with
+// [math.Float32frombits](uint32(rf1)). The r1 integer result is still returned for
+// functions that set both. The same pointer-liveness contract as CallN applies.
+func CallNFloat(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, rf1 uintptr) {
+	r1, r2, _, rf1 = call(fn, ints, floats, r8)
 	return
 }

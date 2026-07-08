@@ -1,4 +1,4 @@
-//go:build !386 && !arm && !ppc64le && (darwin || freebsd || linux || netbsd)
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
 package ffi
 
