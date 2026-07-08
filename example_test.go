@@ -54,3 +54,41 @@ int64_t scale(int64_t n, float f) { return n * (int64_t)f; }
 	fmt.Println(int64(r1))
 	// Output: 42
 }
+
+// ExampleRegister calls a C function that takes and returns a struct by value —
+// a signature the positional Call funnel cannot express — by binding it to a
+// typed Go function with reflection. This path is not allocation-free; use it for
+// structs, callbacks, and typed returns, and Call for the zero-allocation hot path.
+func ExampleRegister() {
+	dir, _ := os.MkdirTemp("", "ffi-register")
+	defer os.RemoveAll(dir)
+	src := filepath.Join(dir, "lib.c")
+	os.WriteFile(src, []byte(`
+#include <stdint.h>
+typedef struct { int64_t x, y; } point;
+point shift(point p, int64_t dx, int64_t dy) { point r = { p.x+dx, p.y+dy }; return r; }
+`), 0o644)
+	ext := ".so"
+	if runtime.GOOS == "darwin" {
+		ext = ".dylib"
+	}
+	lib := filepath.Join(dir, "lib"+ext)
+	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
+		fmt.Printf("cc: %v\n%s", err, out)
+		return
+	}
+
+	h, err := ffi.Open(lib)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer ffi.Close(h)
+
+	// The Go struct must match the C struct's field layout.
+	type point struct{ X, Y int64 }
+	var shift func(p point, dx, dy int64) point
+	ffi.RegisterLib(&shift, h, "shift")
+	fmt.Println(shift(point{3, 4}, 10, 20))
+	// Output: {13 24}
+}
