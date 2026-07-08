@@ -1,0 +1,133 @@
+# ffi
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/tmc/ffi.svg)](https://pkg.go.dev/github.com/tmc/ffi)
+
+Zero-allocation, ABI-correct C calls — including mixed integer/float signatures.
+On most platforms it uses an **unmodified**
+[`github.com/ebitengine/purego`](https://github.com/ebitengine/purego) (no fork, no
+`replace` directive); on windows/amd64 it uses the standard library's
+`syscall.SyscallN`.
+
+## Why
+
+purego's exported `SyscallN` passes every argument through the integer register
+file, so it cannot correctly call a C function that takes floating-point arguments
+in FP registers — the common case for math libraries. `ffi` fixes that by placing
+each argument in the integer or floating-point register file the platform C ABI
+requires, while allocating nothing per call.
+
+## Usage
+
+`Call` is the portable entry point. Arguments are passed positionally in a fixed
+array; a bitmask marks which positions are floating-point. `CallFloat` also returns
+the floating-point result.
+
+```go
+import (
+	"math"
+
+	"github.com/tmc/ffi"
+)
+
+h, _ := ffi.Open("libm.so.6")     // cross-platform loader
+powf, _ := ffi.Sym(h, "powf")     // float powf(float, float)
+defer ffi.Close(h)
+
+// powf(2, 10) == 1024
+var args [ffi.MaxArgs]uintptr
+args[0] = uintptr(math.Float32bits(2))
+args[1] = uintptr(math.Float32bits(10))
+const floatMask = 0b11 // positions 0 and 1 are floats
+_, rf1 := ffi.CallFloat(powf, 2, &args, floatMask)
+result := math.Float32frombits(uint32(rf1)) // 1024
+```
+
+`Open`/`Sym`/`Close` are a thin cross-platform loader (purego's `Dlopen`/`Dlsym` on
+Unix, `LoadLibrary`/`GetProcAddress` on Windows) so the same code loads symbols on
+every platform. You can still use purego's loader directly on Unix if you prefer.
+
+Use `CallFloat` for float-returning functions and `Call` for integer-returning
+ones. Both take arguments positionally in a fixed array with a float-position mask,
+which is the single shape that expresses every supported ABI (including the
+positional Win64 convention).
+
+## How it works
+
+On the trampoline platforms (everything except windows/amd64), `Call` reaches
+purego's C-call trampoline via `//go:linkname` (`runtime.cgocall` +
+`github.com/ebitengine/purego.syscallXABI0`) but supplies its **own** argument
+buffer and `sync.Pool`, so it never touches purego's internal pool (whose entries
+are typed to purego's own unexported `syscallArgs`).
+
+On windows/amd64 there is no linkname and no purego coupling: `Call` goes through
+`syscall.SyscallN`, and the Go runtime mirrors the first argument slots into the
+vector registers per the Win64 convention, so a float's bit pattern placed in its
+positional slot is passed correctly and the float result comes back in the second
+result register.
+
+## Keeping pointer arguments alive
+
+`Call` takes C-pointer arguments as bare `uintptr`. The garbage collector does
+**not** treat a `uintptr` as a reference, so if a Go object's only live reference
+is a `uintptr(unsafe.Pointer(x))` argument, the GC may move or free it *during*
+the call and the C function will dereference freed or relocated memory. When you
+pass a pointer into Go-allocated memory, keep it alive for the whole call:
+
+```go
+buf := make([]byte, n)
+args[0] = uintptr(unsafe.Pointer(&buf[0]))
+r1, _, _ := ffi.Call(fn, 1, &args, 0)
+runtime.KeepAlive(buf) // or pin buf with a runtime.Pinner across the call
+```
+
+Pointers into C-allocated memory (from `malloc`, `Dlsym`, etc.) need no such care.
+
+## Stability / coupling
+
+This package is coupled to two purego internals with **no compatibility
+guarantee**:
+
+- the `syscallArgs` struct layout (read by purego's assembly by field offset), and
+- the `syscallXABI0` trampoline contract.
+
+It is therefore **pinned to an exact purego version** (see `go.mod`), and
+`abi_guard_test.go` fails loudly on drift (struct size, field offsets, pool
+recycle, ABI result). Bump the pinned version deliberately and re-run the guard
+suite.
+
+`syscallXABI0` and the `syscallArgs` layout have been stable since
+ebitengine/purego#431 (v0.11.0-alpha.2), but the funnel's pool contract changed
+within the v0.11 alpha series (#452 removed the pool, #457 restored it and fixed a
+recycle-aliasing bug), which is why the coupling is versioned rather than treated
+as a stable API.
+
+The pin is a `go.mod` *minimum*, not a lock: under minimal version selection a
+consumer whose module graph requires a newer purego will build against that newer
+version, and the guard tests — which run here, not in downstream builds — will not
+catch a layout change. Downstream consumers that care should run this module's
+guard suite against their selected purego version in their own CI.
+
+## Testing — run BOTH CGO modes
+
+The `syscallXABI0` trampoline address is the same in both CGO modes (it is fixed
+at link time by a `DATA` directive in purego's per-arch assembly). What differs is
+the runtime/fakecgo thread bootstrap that `runtime.cgocall` relies on. Because
+consumers may build either way, CI must exercise both:
+
+    CGO_ENABLED=1 go test ./...
+    CGO_ENABLED=0 go test ./...
+
+## Supported platforms
+
+darwin, freebsd, linux, netbsd on amd64 and arm64; windows on amd64 and arm64.
+
+windows/arm64 uses the same trampoline path as the Unix targets (purego's
+assembly covers it); windows/amd64 uses `syscall.SyscallN`. On windows/arm64 the
+trampoline never captures errno or `GetLastError`, so `r3` is meaningless there and
+last-error is unavailable — same limitation as purego's own `RegisterFunc` on that
+target.
+
+Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
+excluded: their `float32` argument encoding differs (big-endian high-half on
+s390x; NaN-boxing on loong64/riscv64) and is not yet handled or tested here, so a
+`float32` call would silently miscompute.
