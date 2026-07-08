@@ -23,8 +23,8 @@ import "syscall"
 // On windows/amd64 each argument occupies one positional slot regardless of type;
 // the runtime mirrors the first four slots into the vector registers, so the
 // floatMask is validated but the argument words are passed through unchanged. It
-// returns the first two result registers and errno, and performs no heap
-// allocation.
+// returns the first two result registers and, in r3, the Windows last-error code
+// (as syscall.SyscallN reports it), and performs no heap allocation.
 //
 // For a floating-point result use [CallFloat]. The garbage collector does not
 // treat a uintptr as a reference: keep any Go pointer passed through
@@ -32,8 +32,7 @@ import "syscall"
 // the other platforms). fn must be non-zero and n in [0, MaxArgs]; Call panics
 // otherwise.
 func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr) {
-	r1, r2, _ = syscallN(fn, n, args, floatMask)
-	return r1, r2, r3
+	return syscallN(fn, n, args, floatMask)
 }
 
 // CallFloat is like [Call] but also returns the first floating-point result
