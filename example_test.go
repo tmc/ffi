@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
 
@@ -35,23 +34,23 @@ int64_t scale(int64_t n, float f) { return n * (int64_t)f; }
 		return
 	}
 
-	h, err := purego.Dlopen(lib, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	h, err := ffi.Open(lib)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	scale, err := purego.Dlsym(h, "scale")
+	defer ffi.Close(h)
+	scale, err := ffi.Sym(h, "scale")
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
 
-	// scale(21, 2.0) == 42
-	var ints [ffi.MaxArgs]uintptr
-	ints[0] = 21
-	var floats [8]uintptr
-	floats[0] = uintptr(math.Float32bits(2.0))
-	r1, _, _ := ffi.CallN(scale, &ints, &floats, 0)
+	// scale(21, 2.0) == 42; position 1 is a float.
+	var args [ffi.MaxArgs]uintptr
+	args[0] = 21
+	args[1] = uintptr(math.Float32bits(2.0))
+	r1, _, _ := ffi.Call(scale, 2, &args, 1<<1)
 	fmt.Println(int64(r1))
 	// Output: 42
 }

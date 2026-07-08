@@ -2,57 +2,77 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/tmc/ffi.svg)](https://pkg.go.dev/github.com/tmc/ffi)
 
-Zero-allocation, ABI-correct C calls — including mixed integer/float signatures —
-against an **unmodified** [`github.com/ebitengine/purego`](https://github.com/ebitengine/purego).
-No forked purego, no `replace` directive.
+Zero-allocation, ABI-correct C calls — including mixed integer/float signatures.
+On most platforms it uses an **unmodified**
+[`github.com/ebitengine/purego`](https://github.com/ebitengine/purego) (no fork, no
+`replace` directive); on windows/amd64 it uses the standard library's
+`syscall.SyscallN`.
 
 ## Why
 
 purego's exported `SyscallN` passes every argument through the integer register
 file, so it cannot correctly call a C function that takes floating-point arguments
-in FP registers — the common case for math libraries. `ffi.CallN` fixes that by
-placing integer and floating-point arguments in separate register files, matching
-the platform C ABI, while allocating nothing per call.
+in FP registers — the common case for math libraries. `ffi` fixes that by placing
+each argument in the integer or floating-point register file the platform C ABI
+requires, while allocating nothing per call.
 
 ## Usage
+
+`Call` is the portable entry point. Arguments are passed positionally in a fixed
+array; a bitmask marks which positions are floating-point. `CallFloat` also returns
+the floating-point result.
 
 ```go
 import (
 	"math"
 
-	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
 
-h, _ := purego.Dlopen("libm.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-powf, _ := purego.Dlsym(h, "powf") // float powf(float, float)
+h, _ := ffi.Open("libm.so.6")     // cross-platform loader
+powf, _ := ffi.Sym(h, "powf")     // float powf(float, float)
+defer ffi.Close(h)
 
 // powf(2, 10) == 1024
-var ints [ffi.MaxArgs]uintptr
-var floats [8]uintptr
-floats[0] = uintptr(math.Float32bits(2))
-floats[1] = uintptr(math.Float32bits(10))
-_, _, rf1 := ffi.CallNFloat(powf, &ints, &floats, 0)
+var args [ffi.MaxArgs]uintptr
+args[0] = uintptr(math.Float32bits(2))
+args[1] = uintptr(math.Float32bits(10))
+const floatMask = 0b11 // positions 0 and 1 are floats
+_, rf1 := ffi.CallFloat(powf, 2, &args, floatMask)
 result := math.Float32frombits(uint32(rf1)) // 1024
 ```
 
-A C function's floating-point result comes back in an FP register, so use
-`CallNFloat` (which returns the FP result lane) for float-returning functions and
-`CallN` for integer-returning ones. For a trailing-float signature there are thin
-conveniences: `Call0Float32`, `Call0Float64`, `Call4Float32`, `Call8Float32`.
-Generated hot paths can call `CallN`/`CallNFloat` directly with inline fixed arrays
-and stay allocation-free.
+`Open`/`Sym`/`Close` are a thin cross-platform loader (purego's `Dlopen`/`Dlsym` on
+Unix, `LoadLibrary`/`GetProcAddress` on Windows) so the same code loads symbols on
+every platform. You can still use purego's loader directly on Unix if you prefer.
+
+Use `CallFloat` for float-returning functions and `Call` for integer-returning
+ones. For a trailing-float signature there are thin conveniences: `Call0Float32`,
+`Call0Float64`, `Call4Float32`, `Call8Float32`. Generated hot paths can call
+`Call`/`CallFloat` directly with inline fixed arrays and stay allocation-free.
+
+On every platform except windows/amd64, `CallN`/`CallNFloat` offer an alternative
+shape that takes integer and float arguments in separate slices, matching those
+ABIs' register files directly. The Win64 ABI is positional and cannot be expressed
+that way, so portable code should prefer `Call`.
 
 ## How it works
 
-`CallN` reaches purego's C-call trampoline via `//go:linkname`
-(`runtime.cgocall` + `github.com/ebitengine/purego.syscallXABI0`) but supplies its
-**own** argument buffer and `sync.Pool`, so it never touches purego's internal
-pool (whose entries are typed to purego's own unexported `syscallArgs`).
+On the trampoline platforms (everything except windows/amd64), `Call` reaches
+purego's C-call trampoline via `//go:linkname` (`runtime.cgocall` +
+`github.com/ebitengine/purego.syscallXABI0`) but supplies its **own** argument
+buffer and `sync.Pool`, so it never touches purego's internal pool (whose entries
+are typed to purego's own unexported `syscallArgs`).
+
+On windows/amd64 there is no linkname and no purego coupling: `Call` goes through
+`syscall.SyscallN`, and the Go runtime mirrors the first argument slots into the
+vector registers per the Win64 convention, so a float's bit pattern placed in its
+positional slot is passed correctly and the float result comes back in the second
+result register.
 
 ## Keeping pointer arguments alive
 
-`CallN` takes C-pointer arguments as bare `uintptr`. The garbage collector does
+`Call` takes C-pointer arguments as bare `uintptr`. The garbage collector does
 **not** treat a `uintptr` as a reference, so if a Go object's only live reference
 is a `uintptr(unsafe.Pointer(x))` argument, the GC may move or free it *during*
 the call and the C function will dereference freed or relocated memory. When you
@@ -60,8 +80,8 @@ pass a pointer into Go-allocated memory, keep it alive for the whole call:
 
 ```go
 buf := make([]byte, n)
-ints[0] = uintptr(unsafe.Pointer(&buf[0]))
-r1, _, _ := ffi.CallN(fn, &ints, &floats, 0)
+args[0] = uintptr(unsafe.Pointer(&buf[0]))
+r1, _, _ := ffi.Call(fn, 1, &args, 0)
 runtime.KeepAlive(buf) // or pin buf with a runtime.Pinner across the call
 ```
 
@@ -118,9 +138,15 @@ consumers may build either way, CI must exercise both:
 
 ## Supported platforms
 
-darwin, freebsd, linux, netbsd on amd64 and arm64.
+darwin, freebsd, linux, netbsd on amd64 and arm64; windows on amd64 and arm64.
 
-Not supported: Windows, 386, arm, ppc64le. loong64, riscv64, and s390x are
-deliberately excluded: their `float32` argument encoding differs (big-endian
-high-half on s390x; NaN-boxing on loong64/riscv64) and is not yet handled or
-tested here, so a `float32` call would silently miscompute.
+windows/arm64 uses the same trampoline path as the Unix targets (purego's
+assembly covers it); windows/amd64 uses `syscall.SyscallN`. On windows/arm64 the
+trampoline never captures errno or `GetLastError`, so `r3` is meaningless there and
+last-error is unavailable — same limitation as purego's own `RegisterFunc` on that
+target.
+
+Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
+excluded: their `float32` argument encoding differs (big-endian high-half on
+s390x; NaN-boxing on loong64/riscv64) and is not yet handled or tested here, so a
+`float32` call would silently miscompute.
