@@ -82,6 +82,27 @@ runtime.KeepAlive(buf) // or pin buf with a runtime.Pinner across the call
 
 Pointers into C-allocated memory (from `malloc`, `Dlsym`, etc.) need no such care.
 
+### ffivet
+
+`cmd/ffivet` is a `go vet` analyzer that flags this mistake at build time —
+a Go pointer laundered into an `ffi` call without being kept alive across it:
+
+    go install github.com/tmc/ffi/cmd/ffivet@latest
+    go vet -vettool=$(which ffivet) ./...
+
+It is order- and coverage-aware: a `runtime.KeepAlive` counts only when it appears
+*after* the call, a `runtime.Pinner.Pin` counts wherever it brackets the call, and
+when the laundered value is a plain variable the guard must name *that* variable —
+so `KeepAlive(a)` no longer silences a leaked `b`. It recognizes launderings
+written as `uintptr(unsafe.Pointer(x))`, as pointer arithmetic (`unsafe.Add` /
+`unsafe.Slice`), and through a named type whose underlying type is `uintptr`;
+`unsafe.Pointer(someUintptr)` round-trips of a C address are left alone.
+
+It lives in its own module so its `golang.org/x/tools` dependency does not reach
+consumers of `github.com/tmc/ffi`. It is a lint, not a proof: it does not follow a
+pointer laundered through another function or stored on the heap, so a clean run
+means "no obvious violation," not "provably safe."
+
 ## Stability / coupling
 
 This package is coupled to two purego internals with **no compatibility
