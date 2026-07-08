@@ -1,24 +1,32 @@
 // Package main implements ffivet, a go vet analyzer that flags Go pointers
 // passed to github.com/tmc/ffi calls without being kept alive across the call.
 //
-// ffi.CallN and the ffi.Call* convenience wrappers take C-pointer arguments as
-// bare uintptr values. The garbage collector does not treat a uintptr as a
-// reference, so a Go object whose only live reference is a
-// uintptr(unsafe.Pointer(x)) argument can be moved or collected during the call,
-// leaving the C function to dereference freed or relocated memory. The fix is to
-// keep the object alive for the duration of the call — with runtime.KeepAlive, a
-// pinned runtime.Pinner, or by allocating it in C memory.
+// The ffi.Call* functions take C-pointer arguments as bare uintptr values. The
+// garbage collector does not treat a uintptr as a reference, so a Go object whose
+// only live reference is a uintptr(unsafe.Pointer(x)) argument can be moved or
+// collected during the call, leaving the C function to dereference freed or
+// relocated memory. The fix is to keep the object alive across the call — with
+// runtime.KeepAlive placed after the call, a pinned runtime.Pinner, or by
+// allocating the object in C memory.
 //
-// ffivet reports each uintptr(unsafe.Pointer(...)) expression that flows into an
-// ffi call argument unless the enclosing function keeps the pointer alive. It is a
-// lint, not a proof: it catches the common hand-written mistake but does not
-// follow pointers laundered through other functions or stored in the heap. Treat a
-// clean run as "no obvious violation," not "provably safe"; the liveness contract
-// on ffi.CallN still governs.
+// ffivet reports a Go pointer laundered into an ffi call when nothing keeps it
+// alive after the call. Within a function it is order- and coverage-aware: a
+// runtime.KeepAlive or runtime.Pinner.Pin counts only if it appears after the ffi
+// call and, when the laundered value is a simple variable, names that same
+// variable. It recognizes launderings written as uintptr(unsafe.Pointer(x)), as
+// pointer arithmetic (unsafe.Add / unsafe.Slice over such a pointer), and through
+// a named type whose underlying type is uintptr.
+//
+// It is a lint, not a proof: it does not follow a pointer laundered through
+// another function or stored on the heap, and when it cannot identify the laundered
+// variable it falls back to accepting any post-call keep-alive. Treat a clean run
+// as "no obvious violation," not "provably safe"; the liveness contract on ffi.Call
+// still governs.
 package main
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/analysis"
@@ -28,8 +36,11 @@ import (
 
 const ffiPkgPath = "github.com/tmc/ffi"
 
-// analyzer is the ffivet Analyzer. It reports Go pointers converted to uintptr
-// and passed to an ffi call without a keep-alive escort in the same function.
+const diagMsg = "Go pointer passed to ffi call as uintptr without keeping it alive; " +
+	"the GC may move or free it during the call — add runtime.KeepAlive after the call, " +
+	"pin it with runtime.Pinner, or use C-allocated memory"
+
+// analyzer is the ffivet Analyzer.
 var analyzer = &analysis.Analyzer{
 	Name:     "ffivet",
 	Doc:      "report Go pointers passed to ffi calls without being kept alive across the call",
@@ -38,21 +49,27 @@ var analyzer = &analysis.Analyzer{
 	Run:      run,
 }
 
-func run(pass *analysis.Pass) (any, error) {
-	// Skip packages that do not import ffi at all: nothing to check.
-	if !imports(pass.Pkg, ffiPkgPath) {
-		return nil, nil
-	}
+// launderSite is a place a Go pointer is converted to a uintptr (or a value
+// derived from one) that may flow into an ffi call.
+type launderSite struct {
+	pos  token.Pos
+	root *types.Var // the Go variable being laundered, or nil if not a simple ident
+}
 
+// guardSite is a runtime.KeepAlive or runtime.Pinner.Pin call.
+type guardSite struct {
+	pos     token.Pos
+	covers  *types.Var // the variable it keeps alive, or nil if not a simple ident
+	anyMode bool       // true for a guard whose argument we could not resolve
+	isPin   bool       // true for Pinner.Pin (brackets the call, so position-agnostic)
+}
+
+func run(pass *analysis.Pass) (any, error) {
+	if !imports(pass.Pkg, ffiPkgPath) {
+		return nil, nil // package does not use ffi; nothing to check
+	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 
-	// The dangerous unit is a function that calls an ffi.Call* function while
-	// laundering a Go pointer through uintptr(unsafe.Pointer(...)). The laundering
-	// and the call are usually separate statements — the pointer is written into an
-	// ints array that is passed to the call later — so scan whole function bodies
-	// rather than individual call arguments. A single keep-alive precaution
-	// (runtime.KeepAlive or a pinned runtime.Pinner) anywhere in the function
-	// suppresses the report: ffivet trusts the author took care of liveness.
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)}, func(n ast.Node) {
 		var body *ast.BlockStmt
 		switch fn := n.(type) {
@@ -61,35 +78,82 @@ func run(pass *analysis.Pass) (any, error) {
 		case *ast.FuncLit:
 			body = fn.Body
 		}
-		if body == nil {
-			return
-		}
-		if !callsFFI(pass, body) {
-			return
-		}
-		if keepsAlive(pass, body) {
-			return
-		}
-		for _, u := range unsafePointerToUintptr(pass, body) {
-			pass.Reportf(u.Pos(),
-				"Go pointer passed to ffi call as uintptr without keeping it alive; "+
-					"the GC may move or free it during the call — add runtime.KeepAlive, "+
-					"pin it with runtime.Pinner, or use C-allocated memory")
+		if body != nil {
+			checkFunc(pass, body)
 		}
 	})
 	return nil, nil
 }
 
-// callsFFI reports whether body contains a call to an exported ffi.Call* function.
-func callsFFI(pass *analysis.Pass, body ast.Node) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call) {
-			found = true
+// checkFunc analyzes a single function body. It scans only the statements directly
+// in this body (not nested func literals, which are analyzed as their own units),
+// so a keep-alive in a sibling closure does not mask a leak here.
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt) {
+	calls := ffiCalls(pass, body)
+	if len(calls) == 0 {
+		return
+	}
+	launders := launderSites(pass, body)
+	guards := guardSites(pass, body)
+
+	for _, l := range launders {
+		call, ok := callFor(calls, l.pos)
+		if !ok {
+			// A laundering with no ffi call it can feed in this function; skip it.
+			continue
 		}
-		return !found
+		if covered(l, guards, call.End()) {
+			continue
+		}
+		pass.Reportf(l.pos, diagMsg)
+	}
+}
+
+// callFor returns the ffi call a laundering at pos feeds: the call whose source
+// extent contains pos (an inline argument), else the first call that starts at or
+// after pos (the arguments-then-call idiom).
+func callFor(calls []*ast.CallExpr, pos token.Pos) (*ast.CallExpr, bool) {
+	var best *ast.CallExpr
+	for _, c := range calls {
+		if c.Pos() <= pos && pos <= c.End() {
+			return c, true // laundering is inside this call's arguments
+		}
+		if c.Pos() >= pos && (best == nil || c.Pos() < best.Pos()) {
+			best = c
+		}
+	}
+	return best, best != nil
+}
+
+// covered reports whether laundering l is protected by a guard. A
+// runtime.Pinner.Pin brackets the call, so it counts wherever it appears in the
+// function; a runtime.KeepAlive is a barrier that must appear after the call (guard
+// position strictly after afterPos, the call's end). When l names a concrete
+// variable, the guard must cover that same variable (or be an unresolvable guard we
+// conservatively trust). When l's root is unknown, any qualifying guard suffices
+// (coarse fallback — no false positives).
+func covered(l launderSite, guards []guardSite, afterPos token.Pos) bool {
+	for _, g := range guards {
+		if !g.isPin && g.pos <= afterPos {
+			continue // KeepAlive must come AFTER the call
+		}
+		if l.root == nil || g.anyMode || g.covers == l.root {
+			return true
+		}
+	}
+	return false
+}
+
+// ffiCalls returns every ffi.Call* call expression in body, excluding nested func
+// literals.
+func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt) []*ast.CallExpr {
+	var out []*ast.CallExpr
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call) {
+			out = append(out, call)
+		}
 	})
-	return found
+	return out
 }
 
 // isFFICall reports whether call invokes an exported function in the ffi package.
@@ -99,98 +163,162 @@ func isFFICall(pass *analysis.Pass, call *ast.CallExpr) bool {
 		return false
 	}
 	fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
-	if !ok || fn.Pkg() == nil {
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != ffiPkgPath {
 		return false
 	}
-	if fn.Pkg().Path() != ffiPkgPath {
-		return false
-	}
-	// All exported entry points are named Call... (CallN, Call0Float32, ...).
+	// All exported entry points are named Call... (Call, CallN, Call0Float32, ...).
 	name := fn.Name()
 	return len(name) >= 4 && name[:4] == "Call"
 }
 
-// unsafePointerToUintptr returns every uintptr(unsafe.Pointer(...)) conversion
-// reachable from node, so that ptr-to-uintptr launderings anywhere in a function
-// body (typically an assignment into the ints array) are found.
-func unsafePointerToUintptr(pass *analysis.Pass, node ast.Node) []ast.Expr {
-	var found []ast.Expr
-	ast.Inspect(node, func(n ast.Node) bool {
-		conv, ok := n.(*ast.CallExpr)
-		if !ok || len(conv.Args) != 1 {
-			return true
+// launderSites finds every place a Go pointer becomes a uintptr in body.
+func launderSites(pass *analysis.Pass, body *ast.BlockStmt) []launderSite {
+	var out []launderSite
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return
 		}
-		if !isBuiltinConversionTo(pass, conv, "uintptr") {
-			return true
+		// A conversion to uintptr (builtin or a named type whose underlying is
+		// uintptr) whose operand carries an unsafe.Pointer of a Go pointer.
+		if !isConversionToUintptr(pass, call) {
+			return
 		}
-		if containsUnsafePointer(pass, conv.Args[0]) {
-			found = append(found, conv)
+		if !derivesFromGoPointer(pass, call.Args[0]) {
+			return
 		}
-		return true
+		out = append(out, launderSite{pos: call.Pos(), root: rootVar(pass, call.Args[0])})
 	})
-	return found
+	return out
 }
 
-// containsUnsafePointer reports whether expr is (or wraps) a value of type
-// unsafe.Pointer — the inner operand of a uintptr(unsafe.Pointer(x)) laundering.
-func containsUnsafePointer(pass *analysis.Pass, expr ast.Expr) bool {
+// isConversionToUintptr reports whether call is a type conversion whose target
+// type's underlying type is uintptr (covers `uintptr(x)` and `T(x)` where T is a
+// defined type with underlying uintptr).
+func isConversionToUintptr(pass *analysis.Pass, call *ast.CallExpr) bool {
+	var tn *types.TypeName
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		tn, _ = pass.TypesInfo.Uses[fun].(*types.TypeName)
+	case *ast.SelectorExpr:
+		tn, _ = pass.TypesInfo.Uses[fun.Sel].(*types.TypeName)
+	}
+	if tn == nil {
+		return false
+	}
+	basic, ok := tn.Type().Underlying().(*types.Basic)
+	return ok && basic.Kind() == types.Uintptr
+}
+
+// derivesFromGoPointer reports whether expr is, or is derived from, an
+// unsafe.Pointer that points at Go memory: unsafe.Pointer(&x), a variable of type
+// unsafe.Pointer, or unsafe.Add/unsafe.Slice over such a value.
+func derivesFromGoPointer(pass *analysis.Pass, expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.CallExpr:
+		// unsafe.Add(ptr, n) / unsafe.Slice(ptr, n): recurse into the base pointer.
+		if name, ok := unsafeFuncName(pass, e); ok && (name == "Add" || name == "Slice") && len(e.Args) >= 1 {
+			return derivesFromGoPointer(pass, e.Args[0])
+		}
+		// A conversion, e.g. unsafe.Pointer(x): classify by the resulting type.
+	case *ast.ParenExpr:
+		return derivesFromGoPointer(pass, e.X)
+	}
 	t := pass.TypesInfo.TypeOf(expr)
 	if t == nil {
 		return false
 	}
-	return isUnsafePointer(t)
-}
-
-// isBuiltinConversionTo reports whether call is a conversion to the named builtin
-// type (e.g. uintptr), as opposed to a same-named function call.
-func isBuiltinConversionTo(pass *analysis.Pass, call *ast.CallExpr, name string) bool {
-	id, ok := call.Fun.(*ast.Ident)
-	if !ok {
+	if !isUnsafePointer(t) {
 		return false
 	}
-	tn, ok := pass.TypesInfo.Uses[id].(*types.TypeName)
-	if !ok {
-		return false
+	// It is an unsafe.Pointer. Treat it as Go memory unless it is plainly derived
+	// from another uintptr (the unsafe.Pointer(uintptr(...)) round-trip used for C
+	// addresses). Being conservative here means: if in doubt, flag it.
+	if conv, ok := unwrapParen(expr).(*ast.CallExpr); ok && len(conv.Args) == 1 {
+		if bt := pass.TypesInfo.TypeOf(conv.Args[0]); bt != nil {
+			if b, ok := bt.Underlying().(*types.Basic); ok && b.Kind() == types.Uintptr {
+				return false // unsafe.Pointer(someUintptr): a raw address, not Go memory
+			}
+		}
 	}
-	basic, ok := tn.Type().(*types.Basic)
-	return ok && basic.Name() == name
+	return true
 }
 
-func isUnsafePointer(t types.Type) bool {
-	basic, ok := t.Underlying().(*types.Basic)
-	return ok && basic.Kind() == types.UnsafePointer
+// rootVar returns the underlying Go variable a laundered expression refers to, for
+// coverage matching, or nil if it is not a simple variable reference. It peels
+// conversions, unsafe.Pointer/Add/Slice, address-of, index, and field selection to
+// find the base identifier.
+func rootVar(pass *analysis.Pass, expr ast.Expr) *types.Var {
+	for {
+		switch e := unwrapParen(expr).(type) {
+		case *ast.CallExpr:
+			if len(e.Args) >= 1 {
+				expr = e.Args[0] // unsafe.Pointer(x), unsafe.Add(p,..), uintptr(x)
+				continue
+			}
+			return nil
+		case *ast.UnaryExpr:
+			if e.Op == token.AND {
+				expr = e.X // &x
+				continue
+			}
+			return nil
+		case *ast.IndexExpr:
+			expr = e.X // x[i]
+			continue
+		case *ast.SelectorExpr:
+			// Field selection s.f: root is s. If the selector is a package-qualified
+			// identifier it is not a variable; TypesInfo tells us.
+			if v, ok := pass.TypesInfo.Uses[e.Sel].(*types.Var); ok && v.IsField() {
+				expr = e.X
+				continue
+			}
+			if v, ok := pass.TypesInfo.Uses[e.Sel].(*types.Var); ok {
+				return v
+			}
+			return nil
+		case *ast.Ident:
+			if v, ok := pass.TypesInfo.Uses[e].(*types.Var); ok {
+				return v
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
 }
 
-// keepsAlive reports whether body contains a runtime.KeepAlive call or pins a
-// runtime.Pinner. This is a coarse, function-scoped escape: if the author took any
-// liveness precaution in the function, ffivet trusts it rather than second-guess
-// which pointer it covers.
-func keepsAlive(pass *analysis.Pass, body ast.Node) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
+// guardSites finds runtime.KeepAlive and runtime.Pinner.Pin calls in body.
+func guardSites(pass *analysis.Pass, body *ast.BlockStmt) []guardSite {
+	var out []guardSite
+	walkNoNestedFuncs(body, func(n ast.Node) {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
-			return true
+			return
 		}
 		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok {
-			return true
+			return
 		}
-		obj := pass.TypesInfo.Uses[sel.Sel]
-		switch o := obj.(type) {
-		case *types.Func:
-			// runtime.KeepAlive(x)
-			if o.Pkg() != nil && o.Pkg().Path() == "runtime" && o.Name() == "KeepAlive" {
-				found = true
-			}
-			// (*runtime.Pinner).Pin(x)
-			if o.Name() == "Pin" && recvIsPinner(o) {
-				found = true
-			}
+		fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
+		if !ok {
+			return
 		}
-		return !found
+		isKeepAlive := fn.Pkg() != nil && fn.Pkg().Path() == "runtime" && fn.Name() == "KeepAlive"
+		isPin := fn.Name() == "Pin" && recvIsPinner(fn)
+		if !isKeepAlive && !isPin {
+			return
+		}
+		g := guardSite{pos: call.Pos(), isPin: isPin}
+		if len(call.Args) >= 1 {
+			g.covers = rootVar(pass, call.Args[0])
+		}
+		if g.covers == nil {
+			g.anyMode = true // could not resolve the argument; trust it broadly
+		}
+		out = append(out, g)
 	})
-	return found
+	return out
 }
 
 // recvIsPinner reports whether fn is a method on runtime.Pinner.
@@ -209,6 +337,49 @@ func recvIsPinner(fn *types.Func) bool {
 	}
 	obj := named.Obj()
 	return obj.Pkg() != nil && obj.Pkg().Path() == "runtime" && obj.Name() == "Pinner"
+}
+
+func unsafeFuncName(pass *analysis.Pass, call *ast.CallExpr) (string, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	if pkg, ok := sel.X.(*ast.Ident); ok {
+		if pn, ok := pass.TypesInfo.Uses[pkg].(*types.PkgName); ok && pn.Imported().Path() == "unsafe" {
+			return sel.Sel.Name, true
+		}
+	}
+	return "", false
+}
+
+func isUnsafePointer(t types.Type) bool {
+	basic, ok := t.Underlying().(*types.Basic)
+	return ok && basic.Kind() == types.UnsafePointer
+}
+
+func unwrapParen(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
+
+// walkNoNestedFuncs visits nodes in n but does not descend into nested function
+// literals, so each function is analyzed as its own unit.
+func walkNoNestedFuncs(n ast.Node, visit func(ast.Node)) {
+	ast.Inspect(n, func(cur ast.Node) bool {
+		if cur == nil {
+			return false
+		}
+		if _, ok := cur.(*ast.FuncLit); ok && cur != n {
+			return false // do not descend into a nested closure
+		}
+		visit(cur)
+		return true
+	})
 }
 
 func imports(pkg *types.Package, path string) bool {

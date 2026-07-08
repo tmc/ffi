@@ -92,6 +92,68 @@ func floatGood(p *byte) {
 	runtime.KeepAlive(p)
 }
 
+// keepAliveBeforeCall: KeepAlive placed BEFORE the call is a no-op and must not
+// suppress the diagnostic (strengthened: order-aware).
+func keepAliveBeforeCall(p *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(p)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	runtime.KeepAlive(p)                 // too early — does not cover the call below
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
+// keepAliveWrongVar: KeepAlive(a) does not cover a leaked b (strengthened:
+// coverage-aware). a is safe; b must be flagged.
+func keepAliveWrongVar(a, b *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(a))
+	ints[1] = uintptr(unsafe.Pointer(b)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	ffi.CallN(1, &ints, &floats, 0)
+	runtime.KeepAlive(a) // covers a, not b
+}
+
+// bothKept: both pointers kept alive by name. No diagnostic.
+func bothKept(a, b *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(a))
+	ints[1] = uintptr(unsafe.Pointer(b))
+	ffi.CallN(1, &ints, &floats, 0)
+	runtime.KeepAlive(a)
+	runtime.KeepAlive(b)
+}
+
+// unsafeAddBad: laundering via pointer arithmetic (unsafe.Add) is still a Go
+// pointer and must be flagged (strengthened: more launder forms).
+func unsafeAddBad(buf []byte) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	p := unsafe.Pointer(&buf[0])
+	ints[0] = uintptr(unsafe.Add(p, 8)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
+// namedUintptrBad: conversion to a named type whose underlying is uintptr also
+// launders (strengthened: named-uintptr conversion).
+type word uintptr
+
+func namedUintptrBad(p *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(word(unsafe.Pointer(p))) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
+// cAddress: unsafe.Pointer wrapping a raw uintptr (a C address) is NOT Go memory
+// and must not be flagged.
+func cAddress(cptr uintptr) {
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(cptr)) //nolint:govet // round-trip of a C address
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
 // notFFI is a same-named CallN in another package — must not be flagged.
 func notFFI(p *int) {
 	other := struct{ CallN func(uintptr, uintptr) }{CallN: func(uintptr, uintptr) {}}
