@@ -83,6 +83,35 @@ Pass pointers and structs as `uintptr`. ffi-gen is fail-closed: it refuses a
 signature it cannot express (more than 8 floating-point arguments, or an
 unsupported type) rather than emit a wrapper that miscalls.
 
+### Rich signatures: structs, callbacks, typed returns
+
+`Call`/`CallFloat` (and the wrappers ffi-gen builds over them) are the
+zero-allocation path, but their positional-word shape cannot express a
+struct passed *by value*, a C function that calls *back into* Go, or Go-typed
+variadic expansion. For those, `Register` binds a real Go function to a C address
+using reflection:
+
+```go
+type point struct{ X, Y int64 } // must match the C struct's layout
+var shift func(p point, dx, dy int64) point
+ffi.Register(&shift, sym)          // or ffi.RegisterLib(&shift, handle, "shift")
+p := shift(point{3, 4}, 10, 20)    // struct in, struct out
+
+var apply func(cb uintptr, a, b, c int64)
+ffi.Register(&apply, applySym)
+cb := ffi.NewCallback(func(v int64) { /* called from C */ })
+apply(cb, 3, 4, 5)
+```
+
+`Register`/`RegisterLib`/`NewCallback` are thin pass-throughs to purego's
+*public* `RegisterFunc`/`RegisterLibFunc`/`NewCallback`, so they carry purego's
+own compatibility guarantee and sit outside the `abi_guard` coupling. They are a
+different performance tier: calls go through reflection and are **not**
+allocation-free — reach for them when a rich signature's correctness matters more
+than per-call cost, and for `Call`/`CallFloat` on the hot path. Struct-by-value is
+amd64/arm64 only (every target here qualifies); the Go struct must carry the same
+field padding as the C struct, since neither purego nor ffi can verify it.
+
 ## How it works
 
 On the trampoline platforms (everything except windows/amd64), `Call` reaches
