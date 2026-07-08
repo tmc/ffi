@@ -51,6 +51,38 @@ ones. Both take arguments positionally in a fixed array with a float-position ma
 which is the single shape that expresses every supported ABI (including the
 positional Win64 convention).
 
+### Typed wrappers with ffi-gen
+
+Writing the array and mask by hand is easy to get wrong (a misplaced
+`math.Float32bits` or mask bit silently miscalls). `cmd/ffi-gen` generates typed,
+zero-allocation wrappers from a small spec so callers pass real Go types:
+
+    go install github.com/tmc/ffi/cmd/ffi-gen@latest
+
+```
+# math.spec
+Powf(x, y float32) float32
+Ldexp(x float64, n int) float64
+```
+
+    ffi-gen -pkg mymath -o wrappers.go math.spec
+
+generates, for each line, a wrapper like:
+
+```go
+func Powf(fn uintptr, x, y float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = uintptr(math.Float32bits(x))
+	args[1] = uintptr(math.Float32bits(y))
+	_, rf1 := ffi.CallFloat(fn, 2, &args, 3)
+	return math.Float32frombits(uint32(rf1))
+}
+```
+
+Pass pointers and structs as `uintptr`. ffi-gen is fail-closed: it refuses a
+signature it cannot express (more than 8 floating-point arguments, or an
+unsupported type) rather than emit a wrapper that miscalls.
+
 ## How it works
 
 On the trampoline platforms (everything except windows/amd64), `Call` reaches
