@@ -1,70 +1,18 @@
 // This file implements Call/CallFloat on the trampoline platforms: the ABIs that
-// pass integer and floating-point arguments in separate register files and that
-// ffi reaches through purego's syscallX trampoline via //go:linkname. That is every
-// supported target except windows/amd64, whose positional Win64 ABI is implemented
-// in call_windows_amd64.go.
+// pass integer and floating-point arguments in separate register files. It holds the
+// backend-neutral parts — argument validation, int/float register-file packing, and
+// the public Call/CallFloat entry points. The ABI trampoline invocation itself lives
+// in dispatch(), in dispatch_purego.go, so the purego //go:linkname coupling is
+// isolated behind one swappable function. windows/amd64 has its own positional Win64
+// path in call_windows_amd64.go and does not use this seam.
 
 //go:build ((amd64 || arm64) && (darwin || freebsd || linux || netbsd)) || (windows && arm64)
 
 package ffi
 
-import (
-	"sync"
-	"unsafe"
-
-	_ "github.com/ebitengine/purego" // run purego init so syscallXABI0 is populated
-)
-
-// syscallArgs mirrors purego.syscallArgs field-for-field. purego's syscallX
-// assembly trampoline reads these fields by offset, so the layout must match
-// exactly. abi_layout_test.go asserts the size and the region offsets.
-type syscallArgs struct {
-	fn, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15                uintptr
-	a16, a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31, a32 uintptr
-	f1, f2, f3, f4, f5, f6, f7, f8                                                      uintptr
-	arm64_r8                                                                            uintptr
-}
-
-//go:linkname runtime_cgocall runtime.cgocall
-func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
-
-//go:linkname syscallXABI0 github.com/ebitengine/purego.syscallXABI0
-var syscallXABI0 uintptr
-
-// argsPool recycles *syscallArgs. Unlike purego's pool, it holds OUR type, so we
-// control Get/Put and stay allocation-free.
-var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
-
-// call is the single marshalling core. It fills a pooled shadow struct with the
-// integer and floating-point register files, invokes purego's trampoline, and
-// returns the first two integer result registers, the errno slot, and the first
-// floating-point result register. [Call] and [CallFloat] are thin wrappers over
-// [route] over it, so the ABI-critical struct literal lives in one place.
-func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
-	s := argsPool.Get().(*syscallArgs)
-	*s = syscallArgs{
-		fn: fn,
-		a1: ints[0], a2: ints[1], a3: ints[2], a4: ints[3],
-		a5: ints[4], a6: ints[5], a7: ints[6], a8: ints[7],
-		a9: ints[8], a10: ints[9], a11: ints[10], a12: ints[11],
-		a13: ints[12], a14: ints[13], a15: ints[14], a16: ints[15],
-		a17: ints[16], a18: ints[17], a19: ints[18], a20: ints[19],
-		a21: ints[20], a22: ints[21], a23: ints[22], a24: ints[23],
-		a25: ints[24], a26: ints[25], a27: ints[26], a28: ints[27],
-		a29: ints[28], a30: ints[29], a31: ints[30], a32: ints[31],
-		f1: floats[0], f2: floats[1], f3: floats[2], f4: floats[3],
-		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
-		arm64_r8: 0,
-	}
-	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
-	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
-	argsPool.Put(s)
-	return
-}
-
 // route validates the call, splits n positional argument words from args into the
-// integer and floating-point register files by floatMask, then invokes the
-// trampoline. Position i is a floating-point bit pattern when bit i of floatMask is
+// integer and floating-point register files by floatMask, then invokes the trampoline
+// via dispatch. Position i is a floating-point bit pattern when bit i of floatMask is
 // set. On these ABIs integer and float positions consume independent registers, so
 // each file is packed densely in position order. validateCall enforces the shared
 // contract (see call_windows_amd64.go for the matching windows/amd64 checks).
@@ -85,7 +33,7 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 			ni++
 		}
 	}
-	return call(fn, &ints, &floats)
+	return dispatch(fn, &ints, &floats)
 }
 
 // Call calls the C function fn with n positional argument words taken from
