@@ -28,6 +28,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
@@ -68,7 +69,9 @@ type guardSite struct {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	if !imports(pass.Pkg, ffiPkgPath) {
+	if !slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool {
+		return p.Path() == ffiPkgPath
+	}) {
 		return nil, nil // package does not use ffi; nothing to check
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
@@ -238,7 +241,7 @@ func derivesFromGoPointer(pass *analysis.Pass, expr ast.Expr) bool {
 	// It is an unsafe.Pointer. Treat it as Go memory unless it is plainly derived
 	// from another uintptr (the unsafe.Pointer(uintptr(...)) round-trip used for C
 	// addresses). Being conservative here means: if in doubt, flag it.
-	if conv, ok := unwrapParen(expr).(*ast.CallExpr); ok && len(conv.Args) == 1 {
+	if conv, ok := ast.Unparen(expr).(*ast.CallExpr); ok && len(conv.Args) == 1 {
 		if bt := pass.TypesInfo.TypeOf(conv.Args[0]); bt != nil {
 			if b, ok := bt.Underlying().(*types.Basic); ok && b.Kind() == types.Uintptr {
 				return false // unsafe.Pointer(someUintptr): a raw address, not Go memory
@@ -254,7 +257,7 @@ func derivesFromGoPointer(pass *analysis.Pass, expr ast.Expr) bool {
 // find the base identifier.
 func rootVar(pass *analysis.Pass, expr ast.Expr) *types.Var {
 	for {
-		switch e := unwrapParen(expr).(type) {
+		switch e := ast.Unparen(expr).(type) {
 		case *ast.CallExpr:
 			if len(e.Args) >= 1 {
 				expr = e.Args[0] // unsafe.Pointer(x), unsafe.Add(p,..), uintptr(x)
@@ -376,16 +379,6 @@ func isUnsafePointer(t types.Type) bool {
 	return ok && basic.Kind() == types.UnsafePointer
 }
 
-func unwrapParen(e ast.Expr) ast.Expr {
-	for {
-		p, ok := e.(*ast.ParenExpr)
-		if !ok {
-			return e
-		}
-		e = p.X
-	}
-}
-
 // walkNoNestedFuncs visits nodes in n but does not descend into nested function
 // literals, so each function is analyzed as its own unit.
 func walkNoNestedFuncs(n ast.Node, visit func(ast.Node)) {
@@ -399,13 +392,4 @@ func walkNoNestedFuncs(n ast.Node, visit func(ast.Node)) {
 		visit(cur)
 		return true
 	})
-}
-
-func imports(pkg *types.Package, path string) bool {
-	for _, imp := range pkg.Imports() {
-		if imp.Path() == path {
-			return true
-		}
-	}
-	return false
 }
