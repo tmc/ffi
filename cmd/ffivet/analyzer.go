@@ -58,10 +58,13 @@ type launderSite struct {
 
 // guardSite is a runtime.KeepAlive or runtime.Pinner.Pin call.
 type guardSite struct {
-	pos     token.Pos
-	covers  *types.Var // the variable it keeps alive, or nil if not a simple ident
-	anyMode bool       // true for a guard whose argument we could not resolve
-	isPin   bool       // true for Pinner.Pin (brackets the call, so position-agnostic)
+	pos      token.Pos
+	covers   *types.Var // the variable it keeps alive, or nil if not a simple ident
+	anyMode  bool       // true for a guard whose argument we could not resolve
+	anyOrder bool       // true when the guard's effect is not tied to its source position:
+	//                     a Pinner.Pin brackets the call, and a deferred KeepAlive runs at
+	//                     function return — both protect a call regardless of where they
+	//                     appear in source.
 }
 
 func run(pass *analysis.Pass) (any, error) {
@@ -125,17 +128,18 @@ func callFor(calls []*ast.CallExpr, pos token.Pos) (*ast.CallExpr, bool) {
 	return best, best != nil
 }
 
-// covered reports whether laundering l is protected by a guard. A
-// runtime.Pinner.Pin brackets the call, so it counts wherever it appears in the
-// function; a runtime.KeepAlive is a barrier that must appear after the call (guard
-// position strictly after afterPos, the call's end). When l names a concrete
-// variable, the guard must cover that same variable (or be an unresolvable guard we
-// conservatively trust). When l's root is unknown, any qualifying guard suffices
-// (coarse fallback — no false positives).
+// covered reports whether laundering l is protected by a guard. A plain
+// runtime.KeepAlive is a barrier that must appear after the call (guard position
+// strictly after afterPos, the call's end). A guard whose effect is not tied to
+// its source position — a runtime.Pinner.Pin (which brackets the call) or a
+// deferred runtime.KeepAlive (which runs at function return) — counts wherever it
+// appears. When l names a concrete variable, the guard must cover that same
+// variable (or be an unresolvable guard we conservatively trust). When l's root is
+// unknown, any qualifying guard suffices (coarse fallback — no false positives).
 func covered(l launderSite, guards []guardSite, afterPos token.Pos) bool {
 	for _, g := range guards {
-		if !g.isPin && g.pos <= afterPos {
-			continue // KeepAlive must come AFTER the call
+		if !g.anyOrder && g.pos <= afterPos {
+			continue // a positional KeepAlive must come AFTER the call
 		}
 		if l.root == nil || g.anyMode || g.covers == l.root {
 			return true
@@ -288,8 +292,11 @@ func rootVar(pass *analysis.Pass, expr ast.Expr) *types.Var {
 	}
 }
 
-// guardSites finds runtime.KeepAlive and runtime.Pinner.Pin calls in body.
+// guardSites finds runtime.KeepAlive and runtime.Pinner.Pin calls in body. A
+// KeepAlive invoked by a defer statement is marked anyOrder: it runs at function
+// return, so it protects a call regardless of its source position.
 func guardSites(pass *analysis.Pass, body *ast.BlockStmt) []guardSite {
+	deferred := deferredCallPositions(body)
 	var out []guardSite
 	walkNoNestedFuncs(body, func(n ast.Node) {
 		call, ok := n.(*ast.CallExpr)
@@ -309,7 +316,7 @@ func guardSites(pass *analysis.Pass, body *ast.BlockStmt) []guardSite {
 		if !isKeepAlive && !isPin {
 			return
 		}
-		g := guardSite{pos: call.Pos(), isPin: isPin}
+		g := guardSite{pos: call.Pos(), anyOrder: isPin || deferred[call.Pos()]}
 		if len(call.Args) >= 1 {
 			g.covers = rootVar(pass, call.Args[0])
 		}
@@ -317,6 +324,18 @@ func guardSites(pass *analysis.Pass, body *ast.BlockStmt) []guardSite {
 			g.anyMode = true // could not resolve the argument; trust it broadly
 		}
 		out = append(out, g)
+	})
+	return out
+}
+
+// deferredCallPositions returns the position of every call expression that is the
+// operand of a defer statement in body (excluding nested func literals).
+func deferredCallPositions(body *ast.BlockStmt) map[token.Pos]bool {
+	out := map[token.Pos]bool{}
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		if d, ok := n.(*ast.DeferStmt); ok && d.Call != nil {
+			out[d.Call.Pos()] = true
+		}
 	})
 	return out
 }

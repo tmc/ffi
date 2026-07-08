@@ -154,6 +154,28 @@ func cAddress(cptr uintptr) {
 	ffi.CallN(1, &ints, &floats, 0)
 }
 
+// deferKept: a defer'd KeepAlive runs at function return, after the call. It is a
+// correct, idiomatic keep-alive and must not be flagged, even though its source
+// position is before the call.
+func deferKept(p *byte) {
+	defer runtime.KeepAlive(p)
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(p))
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
+// deferWrongVar: a defer'd KeepAlive(a) does not cover a leaked b (coverage still
+// applies to deferred guards).
+func deferWrongVar(a, b *byte) {
+	defer runtime.KeepAlive(a)
+	var ints [ffi.MaxArgs]uintptr
+	var floats [8]uintptr
+	ints[0] = uintptr(unsafe.Pointer(a))
+	ints[1] = uintptr(unsafe.Pointer(b)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	ffi.CallN(1, &ints, &floats, 0)
+}
+
 // notFFI is a same-named CallN in another package — must not be flagged.
 func notFFI(p *int) {
 	other := struct{ CallN func(uintptr, uintptr) }{CallN: func(uintptr, uintptr) {}}
