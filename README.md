@@ -45,6 +45,37 @@ For a trailing-float signature there are thin conveniences: `Call0Float32`,
 **own** argument buffer and `sync.Pool`, so it never touches purego's internal
 pool (whose entries are typed to purego's own unexported `syscallArgs`).
 
+## Keeping pointer arguments alive
+
+`CallN` takes C-pointer arguments as bare `uintptr`. The garbage collector does
+**not** treat a `uintptr` as a reference, so if a Go object's only live reference
+is a `uintptr(unsafe.Pointer(x))` argument, the GC may move or free it *during*
+the call and the C function will dereference freed or relocated memory. When you
+pass a pointer into Go-allocated memory, keep it alive for the whole call:
+
+```go
+buf := make([]byte, n)
+ints[0] = uintptr(unsafe.Pointer(&buf[0]))
+r1, _, _ := ffi.CallN(fn, &ints, &floats, 0)
+runtime.KeepAlive(buf) // or pin buf with a runtime.Pinner across the call
+```
+
+Pointers into C-allocated memory (from `malloc`, `Dlsym`, etc.) need no such care.
+
+### ffivet
+
+`cmd/ffivet` is a `go vet` analyzer that flags this mistake at build time —
+a `uintptr(unsafe.Pointer(...))` flowing into an `ffi` call in a function that
+takes no liveness precaution:
+
+    go install github.com/tmc/ffi/cmd/ffivet@latest
+    go vet -vettool=$(which ffivet) ./...
+
+It lives in its own module so its `golang.org/x/tools` dependency does not reach
+consumers of `github.com/tmc/ffi`. It is a lint, not a proof: it catches the
+common hand-written case but does not follow pointers laundered through other
+functions, so a clean run means "no obvious violation," not "provably safe."
+
 ## Stability / coupling
 
 This package is coupled to two purego internals with **no compatibility
