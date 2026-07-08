@@ -83,6 +83,18 @@ Pass pointers and structs as `uintptr`. ffi-gen is fail-closed: it refuses a
 signature it cannot express (more than 8 floating-point arguments, or an
 unsupported type) rather than emit a wrapper that miscalls.
 
+Instead of writing a spec by hand, point ffi-gen at the library's own C header
+and it derives the signatures from clang's AST (clang must be on `PATH`):
+
+    ffi-gen -pkg libm -header /usr/include/math.h -symbols powf,ldexp -o m.go
+
+Only functions declared in that header (not ones it `#include`s) are generated;
+`-symbols` narrows the set and `-I DIR` adds a clang include path (repeatable).
+C pointers and arrays become `uintptr` and scalars map by width. A function
+ffi-gen cannot express on the zero-allocation path — an unsupported type, or a
+struct passed by value — is skipped with a reason on stderr rather than aborting
+the whole header; reach for `Register` (below) to call those.
+
 ### Rich signatures: structs, callbacks, typed returns
 
 `Call`/`CallFloat` (and the wrappers ffi-gen builds over them) are the
