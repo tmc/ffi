@@ -4,16 +4,12 @@
 // C-call trampoline (unmodified — no fork, no replace directive); on windows/amd64
 // it goes through the standard library's syscall.SyscallN.
 //
-// The portable entry points are [Call] and [CallFloat]: they take arguments
-// positionally with a bitmask marking which positions are floating-point, which is
-// the only shape that expresses every supported ABI (Win64 assigns each of the
-// first argument slots to an integer or vector register by position, so a
+// The entry points are [Call] and [CallFloat]: they take arguments positionally
+// with a bitmask marking which positions are floating-point, which is the only
+// shape that expresses every supported ABI (Win64 assigns each of the first
+// argument slots to an integer or vector register by position, so a
 // separate-register-file API cannot describe it). [CallFloat] returns the
 // floating-point result, whose register differs by platform.
-//
-// On the trampoline platforms (everything except windows/amd64), [CallN] and
-// [CallNFloat] are a convenience that take integer and floating-point arguments in
-// separate slices, matching those ABIs' register files directly.
 //
 // # How it works
 //
@@ -62,6 +58,24 @@
 
 package ffi
 
-// MaxArgs is the maximum number of positional arguments [Call] accepts, and the
-// maximum number of integer arguments [CallN] accepts.
+// MaxArgs is the maximum number of positional arguments [Call] accepts.
 const MaxArgs = 32
+
+// validateCall enforces the argument contract shared by every [Call]/[CallFloat]
+// implementation: fn non-zero, args non-nil, n in range, and floatMask marking no
+// position beyond n. It panics on violation. Keeping it in one place means the
+// trampoline and windows/amd64 paths cannot drift.
+func validateCall(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) {
+	if fn == 0 {
+		panic("ffi: fn is zero")
+	}
+	if args == nil {
+		panic("ffi: nil arguments")
+	}
+	if n < 0 || n > MaxArgs {
+		panic("ffi: n out of range")
+	}
+	if n < 32 && floatMask>>uint(n) != 0 {
+		panic("ffi: floatMask marks a position beyond n")
+	}
+}

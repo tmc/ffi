@@ -1,8 +1,7 @@
 // This file implements Call/CallFloat on windows/amd64, whose Win64 ABI is
 // positional: each of the first four argument slots is an integer or vector
-// register chosen by that slot's type, and later slots are on the stack. That
-// cannot be described by the separate-register-file shape [CallN] uses, so CallN
-// is not defined here — [Call] is the portable entry point.
+// register chosen by that slot's type, and later slots are on the stack. The
+// positional [Call] shape describes this directly.
 //
 // No //go:linkname and no purego coupling on this target. syscall.SyscallN is the
 // sanctioned path: the Go runtime's asmstdcall mirrors the first argument slots
@@ -46,22 +45,11 @@ func CallFloat(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1,
 }
 
 // syscallN validates arguments and invokes syscall.SyscallN with the positional
-// argument words. r2 is the second result register, which holds the FP return.
+// argument words. r2 is the second result register, which holds the FP return; the
+// runtime places floating-point arguments into the vector registers positionally,
+// so floatMask is only validated here. r3 is the Windows last-error code.
 func syscallN(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr) {
-	if fn == 0 {
-		panic("ffi: fn is zero")
-	}
-	if args == nil {
-		panic("ffi: Call with nil arguments")
-	}
-	if n < 0 || n > MaxArgs {
-		panic("ffi: n out of range")
-	}
-	// floatMask must not mark a position past n. It is otherwise unused here: the
-	// runtime handles vector-register placement positionally.
-	if n < 32 && floatMask>>uint(n) != 0 {
-		panic("ffi: floatMask marks a position beyond n")
-	}
+	validateCall(fn, n, args, floatMask)
 	a1, a2, errno := syscall.SyscallN(fn, args[:n]...)
 	return a1, a2, uintptr(errno)
 }

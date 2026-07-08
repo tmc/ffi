@@ -47,14 +47,9 @@ Unix, `LoadLibrary`/`GetProcAddress` on Windows) so the same code loads symbols 
 every platform. You can still use purego's loader directly on Unix if you prefer.
 
 Use `CallFloat` for float-returning functions and `Call` for integer-returning
-ones. For a trailing-float signature there are thin conveniences: `Call0Float32`,
-`Call0Float64`, `Call4Float32`, `Call8Float32`. Generated hot paths can call
-`Call`/`CallFloat` directly with inline fixed arrays and stay allocation-free.
-
-On every platform except windows/amd64, `CallN`/`CallNFloat` offer an alternative
-shape that takes integer and float arguments in separate slices, matching those
-ABIs' register files directly. The Win64 ABI is positional and cannot be expressed
-that way, so portable code should prefer `Call`.
+ones. Both take arguments positionally in a fixed array with a float-position mask,
+which is the single shape that expresses every supported ABI (including the
+positional Win64 convention).
 
 ## How it works
 

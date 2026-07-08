@@ -1,8 +1,8 @@
-// This file implements Call/CallFloat/CallN on the trampoline platforms: the ABIs
-// that pass integer and floating-point arguments in separate register files and
-// that ffi reaches through purego's syscallX trampoline via //go:linkname. That is
-// every supported target except windows/amd64, whose positional Win64 ABI is
-// implemented in call_windows_amd64.go.
+// This file implements Call/CallFloat on the trampoline platforms: the ABIs that
+// pass integer and floating-point arguments in separate register files and that
+// ffi reaches through purego's syscallX trampoline via //go:linkname. That is every
+// supported target except windows/amd64, whose positional Win64 ABI is implemented
+// in call_windows_amd64.go.
 
 //go:build ((amd64 || arm64) && (darwin || freebsd || linux || netbsd)) || (windows && arm64)
 
@@ -35,21 +35,12 @@ var syscallXABI0 uintptr
 // control Get/Put and stay allocation-free.
 var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
 
-// call is the single marshalling core. It fills a pooled shadow struct, invokes
-// purego's trampoline, and returns the first two integer result registers, the
-// errno slot, and the first floating-point result register. Every public entry
-// point on these platforms is a thin wrapper over it, so the ABI-critical struct
-// literal lives in one place.
-func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, r3, rf1 uintptr) {
-	if fn == 0 {
-		panic("ffi: fn is zero")
-	}
-	if ints == nil {
-		panic("ffi: call with nil integer arguments")
-	}
-	if floats == nil {
-		panic("ffi: call with nil floating-point arguments")
-	}
+// call is the single marshalling core. It fills a pooled shadow struct with the
+// integer and floating-point register files, invokes purego's trampoline, and
+// returns the first two integer result registers, the errno slot, and the first
+// floating-point result register. [Call] and [CallFloat] are thin wrappers over
+// [route] over it, so the ABI-critical struct literal lives in one place.
+func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
 	s := argsPool.Get().(*syscallArgs)
 	*s = syscallArgs{
 		fn: fn,
@@ -63,7 +54,7 @@ func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r
 		a29: ints[28], a30: ints[29], a31: ints[30], a32: ints[31],
 		f1: floats[0], f2: floats[1], f3: floats[2], f4: floats[3],
 		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
-		arm64_r8: r8,
+		arm64_r8: 0,
 	}
 	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
 	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
@@ -71,15 +62,14 @@ func call(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r
 	return
 }
 
-// route splits n positional argument words from args into the integer and
-// floating-point register files by floatMask, then calls the trampoline. Position
-// i is a floating-point bit pattern when bit i of floatMask is set. On these ABIs
-// integer and float positions consume independent registers, so each file is
-// packed densely in position order.
+// route validates the call, splits n positional argument words from args into the
+// integer and floating-point register files by floatMask, then invokes the
+// trampoline. Position i is a floating-point bit pattern when bit i of floatMask is
+// set. On these ABIs integer and float positions consume independent registers, so
+// each file is packed densely in position order. validateCall enforces the shared
+// contract (see call_windows_amd64.go for the matching windows/amd64 checks).
 func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3, rf1 uintptr) {
-	if n < 0 || n > MaxArgs {
-		panic("ffi: n out of range")
-	}
+	validateCall(fn, n, args, floatMask)
 	var ints [MaxArgs]uintptr
 	var floats [8]uintptr
 	ni, nf := 0, 0
@@ -95,7 +85,7 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 			ni++
 		}
 	}
-	return call(fn, &ints, &floats, 0)
+	return call(fn, &ints, &floats)
 }
 
 // Call calls the C function fn with n positional argument words taken from
@@ -113,11 +103,9 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // otherwise the GC may move or free it mid-call. Pointers into C memory need no
 // such care. The ffivet analyzer (cmd/ffivet) flags violations.
 //
-// fn must be non-zero and n must be in [0, MaxArgs]; Call panics otherwise.
+// fn must be non-zero, args non-nil, n in [0, MaxArgs], and floatMask must not mark
+// a position beyond n; Call panics otherwise.
 func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr) {
-	if args == nil {
-		panic("ffi: Call with nil arguments")
-	}
 	r1, r2, r3, _ = route(fn, n, args, floatMask)
 	return
 }
@@ -128,37 +116,6 @@ func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, 
 // [math.Float32frombits](uint32(rf1)). r1 is still returned for functions that set
 // both. The same pointer-liveness contract as [Call] applies.
 func CallFloat(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, rf1 uintptr) {
-	if args == nil {
-		panic("ffi: CallFloat with nil arguments")
-	}
 	r1, _, _, rf1 = route(fn, n, args, floatMask)
-	return
-}
-
-// CallN calls the C function fn with integer arguments from ints and
-// floating-point argument bit patterns from floats, in separate register files. It
-// is a convenience for these ABIs' register-file shape; [Call] is the portable
-// entry point. A float64 is the full word of a floats entry; a float32 is its low
-// 32 bits. It returns the first two integer result registers and the errno slot
-// (darwin only), and performs no heap allocation.
-//
-// For a floating-point result use [CallNFloat]. r8 is the arm64 AAPCS
-// indirect-result pointer for large struct returns; pass 0 otherwise. The same
-// pointer-liveness contract as [Call] applies.
-//
-// fn must be non-zero and ints and floats must be non-nil; CallN panics otherwise.
-//
-// CallN is not available on windows/amd64, whose positional ABI cannot be
-// expressed as separate register files; use [Call] for portable code.
-func CallN(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, r3 uintptr) {
-	r1, r2, r3, _ = call(fn, ints, floats, r8)
-	return
-}
-
-// CallNFloat is like [CallN] but also returns the first floating-point result
-// register's bits. Decode a float64 result with [math.Float64frombits](rf1); a
-// float32 result with [math.Float32frombits](uint32(rf1)).
-func CallNFloat(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr, r8 uintptr) (r1, r2, rf1 uintptr) {
-	r1, r2, _, rf1 = call(fn, ints, floats, r8)
 	return
 }

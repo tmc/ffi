@@ -5,51 +5,71 @@ package ffi
 import (
 	"math"
 	"testing"
-
-	"github.com/ebitengine/purego"
 )
 
-// TestCall_Positional exercises the portable Call entry point with a signature
-// that interleaves an integer and a float in adjacent positions — the case a
-// positional API must get right and a separate-register-file API can express only
-// by luck of ordering.
-func TestCall_Positional(t *testing.T) {
-	h := buildLibNamed(t, `
+// srcImix4f returns an int64 (in the integer lane) from 4 ints + 1 trailing float,
+// so the mixed int/float argument ABI is verifiable through the integer result.
+const srcImix4f = `
 #include <stdint.h>
-// interleaved: int, float, int, float -> lands result in the integer lane.
+int64_t imix4f(int64_t a1,int64_t a2,int64_t a3,int64_t a4,float f1){
+    return a1 + a2*10 + a3*100 + a4*1000 + (int64_t)(f1*10000.0f);
+}`
+
+// TestCall_MixedIntFloat proves the mixed int/float argument ABI — the case
+// purego.SyscallN cannot express — through the portable Call entry point.
+func TestCall_MixedIntFloat(t *testing.T) {
+	fn := buildSym(t, srcImix4f, "imix4f")
+	var args [MaxArgs]uintptr
+	args[0], args[1], args[2], args[3] = 1, 2, 3, 4
+	args[4] = uintptr(math.Float32bits(0.5))
+	// imix4f(1,2,3,4,0.5) = 1 + 20 + 300 + 4000 + 5000 = 9321
+	r1, _, _ := Call(fn, 5, &args, 1<<4)
+	if int64(r1) != 9321 {
+		t.Fatalf("Call imix4f = %d, want 9321 (mixed int/float ABI wrong)", int64(r1))
+	}
+}
+
+// TestCall_Interleaved exercises floats interleaved between integer positions —
+// the case a positional API must get right and a separate-register-file API can
+// express only by luck of ordering.
+func TestCall_Interleaved(t *testing.T) {
+	fn := buildSym(t, `
+#include <stdint.h>
 int64_t ifif(int64_t a, float b, int64_t c, float d){
     return a + (int64_t)b*10 + c*100 + (int64_t)d*1000;
-}
-`)
-	fn, err := purego.Dlsym(h, "ifif")
-	if err != nil {
-		t.Fatal(err)
-	}
+}`, "ifif")
 	var args [MaxArgs]uintptr
 	args[0] = 1
 	args[1] = uintptr(math.Float32bits(2))
 	args[2] = 3
 	args[3] = uintptr(math.Float32bits(4))
-	// positions 1 and 3 are floats.
-	const mask = 1<<1 | 1<<3
-	// ifif(1,2,3,4) = 1 + 20 + 300 + 4000 = 4321
-	r1, _, _ := Call(fn, 4, &args, mask)
+	// ifif(1,2,3,4) = 1 + 20 + 300 + 4000 = 4321; positions 1 and 3 are floats.
+	r1, _, _ := Call(fn, 4, &args, 1<<1|1<<3)
 	if int64(r1) != 4321 {
-		t.Fatalf("Call ifif = %d, want 4321 (positional int/float ABI wrong)", int64(r1))
+		t.Fatalf("Call ifif = %d, want 4321 (interleaved int/float ABI wrong)", int64(r1))
 	}
 }
 
-// TestCallFloat_Positional checks the portable float-result path: a float32 return
-// from a mixed positional call.
-func TestCallFloat_Positional(t *testing.T) {
-	h := buildLibNamed(t, `
+// TestCallFloat_Double checks the float64 return path.
+func TestCallFloat_Double(t *testing.T) {
+	fn := buildSym(t, `
 #include <stdint.h>
-float scaleif(int64_t n, float f){ return (float)n * f; }
-`)
-	fn, err := purego.Dlsym(h, "scaleif")
-	if err != nil {
-		t.Fatal(err)
+double retmix(int64_t a1, int64_t a2, double f1){ return (double)(a1 + a2) + f1; }`, "retmix")
+	var args [MaxArgs]uintptr
+	args[0], args[1] = 10, 20
+	args[2] = uintptr(math.Float64bits(2.5))
+	// retmix(10,20,2.5) = 32.5
+	_, rf1 := CallFloat(fn, 3, &args, 1<<2)
+	if got := math.Float64frombits(uint64(rf1)); got != 32.5 {
+		t.Fatalf("CallFloat retmix = %v, want 32.5", got)
 	}
+}
+
+// TestCallFloat_Float32 checks the float32 return path — the case the README's
+// powf example needs. A float32 result occupies the low 32 bits of rf1.
+func TestCallFloat_Float32(t *testing.T) {
+	fn := buildSym(t, `#include <stdint.h>
+float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
 	var args [MaxArgs]uintptr
 	args[0] = 6
 	args[1] = uintptr(math.Float32bits(7))
@@ -60,22 +80,13 @@ float scaleif(int64_t n, float f){ return (float)n * f; }
 	}
 }
 
-// TestCall_ZeroAlloc asserts the portable path is allocation-free.
+// TestCall_ZeroAlloc asserts the call path is allocation-free.
 func TestCall_ZeroAlloc(t *testing.T) {
-	h := buildLibNamed(t, `
-#include <stdint.h>
-int64_t addi(int64_t a, int64_t b){ return a + b; }
-`)
-	fn, err := purego.Dlsym(h, "addi")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fn := buildSym(t, `#include <stdint.h>
+int64_t addi(int64_t a, int64_t b){ return a + b; }`, "addi")
 	var args [MaxArgs]uintptr
 	args[0], args[1] = 2, 3
-	allocs := testing.AllocsPerRun(1000, func() {
-		Call(fn, 2, &args, 0)
-	})
-	if allocs != 0 {
+	if allocs := testing.AllocsPerRun(1000, func() { Call(fn, 2, &args, 0) }); allocs != 0 {
 		t.Fatalf("Call = %v allocs/op, want 0", allocs)
 	}
 }
