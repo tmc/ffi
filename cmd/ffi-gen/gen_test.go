@@ -1,0 +1,73 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseAndGenerate(t *testing.T) {
+	specs, err := parseSpecs("Powf(x, y float32) float32\nLdexp(x float64, n int) float64\nMemset(dst uintptr, c int, n uintptr)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(specs) != 3 {
+		t.Fatalf("got %d specs, want 3", len(specs))
+	}
+	code, err := generate("mymath", specs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(code)
+	for _, want := range []string{
+		"package mymath",
+		"func Powf(fn uintptr, x float32, y float32) float32 {",
+		"args[0] = uintptr(math.Float32bits(x))",
+		"ffi.CallFloat(fn, 2, &args, 3)", // both float positions: mask 0b11 = 3
+		"return math.Float32frombits(uint32(rf1))",
+		"func Ldexp(fn uintptr, x float64, n int) float64 {",
+		"args[1] = uintptr(n)",           // int slot, no conversion helper
+		"ffi.CallFloat(fn, 2, &args, 1)", // only position 0 is float: mask 0b1 = 1
+		"func Memset(fn uintptr, dst uintptr, c int, n uintptr) {",
+		"ffi.Call(fn, 3, &args, 0)", // no floats, void result
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated code missing %q\n---\n%s", want, src)
+		}
+	}
+}
+
+// TestSharedType checks the "x, y float32" shared-type parameter form.
+func TestSharedType(t *testing.T) {
+	specs, err := parseSpecs("F(a, b, c float64) float64\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := specs[0].params; len(got) != 3 ||
+		got[0].typ != "float64" || got[1].typ != "float64" || got[2].typ != "float64" {
+		t.Fatalf("shared-type parse wrong: %+v", got)
+	}
+}
+
+func TestFailClosed(t *testing.T) {
+	cases := []struct {
+		name, spec, wantErr string
+	}{
+		{"too many floats", "F(a, b, c, d, e, f, g, h, i float64)", "exceeds the maximum of 8"},
+		{"unsupported type", "F(s string)", "unsupported type"},
+		{"unsupported result", "F(x int) string", "unsupported type"},
+		{"no type", "F(x)", "no type"},
+		{"no signature", "# comment only\n", "no signatures"},
+		{"malformed", "not a signature", "expected Name"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := parseSpecs(c.spec)
+			if err == nil {
+				t.Fatalf("%s: expected error, got none", c.name)
+			}
+			if !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("%s: error = %q, want substring %q", c.name, err, c.wantErr)
+			}
+		})
+	}
+}
