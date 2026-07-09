@@ -267,6 +267,41 @@ func TestEjectedFakecgoAssert(t *testing.T) {
 	}
 }
 
+// TestEjectedInlineCgoZeroStub checks that inline mode emits a //go:build !cgo stub
+// that panics at init, since inline mode does not vendor fakecgo and cannot run under
+// CGO_ENABLED=0.
+func TestEjectedInlineCgoZeroStub(t *testing.T) {
+	repo := repoRoot(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "ffi")
+	if err := run(options{
+		src:           repo,
+		mod:           repo,
+		out:           out,
+		pkg:           "ffi",
+		mode:          "inline",
+		prefix:        "ejt_",
+		puregoVersion: "v0.11.0-alpha.6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(out, "vendor_cgo0_stub.go"))
+	if err != nil {
+		t.Fatalf("inline mode did not emit vendor_cgo0_stub.go: %v", err)
+	}
+	src := string(data)
+	if !hasBuildLine(src, "//go:build !cgo") {
+		t.Errorf("vendor_cgo0_stub.go missing //go:build !cgo tag:\n%s", src)
+	}
+	if !strings.Contains(src, "func init()") || !strings.Contains(src, "panic(") {
+		t.Error("vendor_cgo0_stub.go does not panic at init under cgo=0")
+	}
+	if !strings.Contains(src, "linkname mode") {
+		t.Error("vendor_cgo0_stub.go panic does not point to linkname mode as the cgo=0 path")
+	}
+}
+
 // hasBuildLine reports whether src contains line as a full trimmed line (not as a
 // substring of prose).
 func hasBuildLine(src, line string) bool {
