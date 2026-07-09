@@ -1,5 +1,5 @@
 // dispatch is the ABI trampoline invocation for the funnel: purego's syscallX
-// trampoline, reached via //go:linkname. This is the zero-allocation hot path, and it
+// trampoline, reached via //go:linkname. This is the hot path, and it
 // carries the entire purego coupling — the syscallArgs layout mirror and the
 // syscallXABI0 + runtime.cgocall linknames — guarded by abi_guard_test.go and
 // abi_layout_test.go. Isolating it here keeps call_funnel.go (validation + the

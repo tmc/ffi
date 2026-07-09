@@ -1,5 +1,6 @@
-// Ffi-gen generates typed, zero-allocation wrappers over github.com/tmc/ffi's
-// Call and CallFloat. A wrapper takes real Go argument types (so callers never
+// Ffi-gen generates typed, low-allocation wrappers over github.com/tmc/ffi's
+// Call and CallFloat (a wrapper adds nothing over Call's single per-call
+// allocation). A wrapper takes real Go argument types (so callers never
 // touch math.Float32bits or a float-position mask), places each argument in the
 // integer or floating-point slot its type requires, and returns the typed result.
 //

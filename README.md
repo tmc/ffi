@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/tmc/ffi.svg)](https://pkg.go.dev/github.com/tmc/ffi)
 
-Zero-allocation, ABI-correct C calls — including mixed integer/float signatures.
+ABI-correct C calls — including mixed integer/float signatures — at one allocation per call.
 On most platforms it uses an **unmodified**
 [`github.com/ebitengine/purego`](https://github.com/ebitengine/purego) (no fork, no
 `replace` directive); on windows/amd64 it uses the standard library's
@@ -54,8 +54,8 @@ positional Win64 convention).
 ### Typed wrappers with ffi-gen
 
 Writing the array and mask by hand is easy to get wrong (a misplaced
-`math.Float32bits` or mask bit silently miscalls). `cmd/ffi-gen` generates typed,
-zero-allocation wrappers from a small spec so callers pass real Go types:
+`math.Float32bits` or mask bit silently miscalls). `cmd/ffi-gen` generates typed
+wrappers from a small spec so callers pass real Go types:
 
     go install github.com/tmc/ffi/cmd/ffi-gen@latest
 
@@ -91,14 +91,14 @@ and it derives the signatures from clang's AST (clang must be on `PATH`):
 Only functions declared in that header (not ones it `#include`s) are generated;
 `-symbols` narrows the set and `-I DIR` adds a clang include path (repeatable).
 C pointers and arrays become `uintptr` and scalars map by width. A function
-ffi-gen cannot express on the zero-allocation path — an unsupported type, or a
+ffi-gen cannot express on the positional `Call` path — an unsupported type, or a
 struct passed by value — is skipped with a reason on stderr rather than aborting
 the whole header; reach for `Register` (below) to call those.
 
 ### Rich signatures: structs, callbacks, typed returns
 
 `Call`/`CallFloat` (and the wrappers ffi-gen builds over them) are the
-zero-allocation path, but their positional-word shape cannot express a
+one-allocation-per-call path, but their positional-word shape cannot express a
 struct passed *by value*, a C function that calls *back into* Go, or Go-typed
 variadic expansion. For those, `Register` binds a real Go function to a C address
 using reflection:
@@ -118,9 +118,10 @@ apply(cb, 3, 4, 5)
 `Register`/`RegisterLib`/`NewCallback` are thin pass-throughs to purego's
 *public* `RegisterFunc`/`RegisterLibFunc`/`NewCallback`, so they carry purego's
 own compatibility guarantee and sit outside the `abi_guard` coupling. They are a
-different performance tier: calls go through reflection and are **not**
-allocation-free — reach for them when a rich signature's correctness matters more
-than per-call cost, and for `Call`/`CallFloat` on the hot path. Struct-by-value is
+different performance tier: calls go through reflection and allocate well beyond
+`Call`'s single per-call allocation — reach for them when a rich signature's
+correctness matters more than per-call cost, and for `Call`/`CallFloat` on the hot
+path. Struct-by-value is
 amd64/arm64 only (every target here qualifies); the Go struct must carry the same
 field padding as the C struct, since neither purego nor ffi can verify it.
 
