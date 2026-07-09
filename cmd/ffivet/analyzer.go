@@ -319,17 +319,24 @@ func isConversionToUintptr(pass *analysis.Pass, call *ast.CallExpr) bool {
 
 // derivesFromGoPointer reports whether expr is, or is derived from, an
 // unsafe.Pointer that points at Go memory: unsafe.Pointer(&x), a variable of type
-// unsafe.Pointer, or unsafe.Add/unsafe.Slice over such a value.
+// unsafe.Pointer, or unsafe.Add/unsafe.Slice over such a value. It does not treat an
+// unsafe.Pointer returned by an ordinary function or method call as Go memory: that
+// is the C-owned-handle idiom (e.g. arr.Ptr()), which the GC does not manage and
+// which must not be flagged.
 func derivesFromGoPointer(pass *analysis.Pass, expr ast.Expr) bool {
-	switch e := expr.(type) {
+	switch e := ast.Unparen(expr).(type) {
 	case *ast.CallExpr:
 		// unsafe.Add(ptr, n) / unsafe.Slice(ptr, n): recurse into the base pointer.
 		if name, ok := unsafeFuncName(pass, e); ok && (name == "Add" || name == "Slice") && len(e.Args) >= 1 {
 			return derivesFromGoPointer(pass, e.Args[0])
 		}
-		// A conversion, e.g. unsafe.Pointer(x): classify by the resulting type.
-	case *ast.ParenExpr:
-		return derivesFromGoPointer(pass, e.X)
+		// unsafe.Pointer(x) and other type conversions: classify by the operand.
+		if isConversion(pass, e) {
+			break
+		}
+		// An ordinary call returning unsafe.Pointer (arr.Ptr()): a C-owned handle of
+		// unknown provenance, not Go memory the GC tracks. Do not flag.
+		return false
 	}
 	t := pass.TypesInfo.TypeOf(expr)
 	if t == nil {
@@ -349,6 +356,22 @@ func derivesFromGoPointer(pass *analysis.Pass, expr ast.Expr) bool {
 		}
 	}
 	return true
+}
+
+// isConversion reports whether call is a type conversion (its callee names a type)
+// rather than an ordinary function or method call.
+func isConversion(pass *analysis.Pass, call *ast.CallExpr) bool {
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		_, ok := pass.TypesInfo.Uses[fun].(*types.TypeName)
+		return ok
+	case *ast.SelectorExpr:
+		_, ok := pass.TypesInfo.Uses[fun.Sel].(*types.TypeName)
+		return ok
+	case *ast.ParenExpr:
+		return false
+	}
+	return false
 }
 
 // rootVar returns the underlying Go variable a laundered expression refers to, for
