@@ -85,6 +85,12 @@ func (o *options) validate() error {
 		// in purego), so there is nothing to prefix.
 		return fmt.Errorf("-prefix only applies to -mode=inline")
 	}
+	if o.mode == "inline" && o.prefix == "" {
+		return fmt.Errorf("-prefix is required with -mode=inline")
+	}
+	if o.mode == "inline" && o.withRegister {
+		return fmt.Errorf("-with-register is incompatible with -mode=inline zero-dep output")
+	}
 	if o.callgenConfig != "" && !o.withWrappers {
 		return fmt.Errorf("-callgen-config requires -with-wrappers")
 	}
