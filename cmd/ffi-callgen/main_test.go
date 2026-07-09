@@ -135,6 +135,41 @@ func TestResultKind(t *testing.T) {
 	}
 }
 
+// TestCheckMasks verifies the generator's float-mask self-check: every wrapper
+// the default config expands passes, and a corrupted mask (the M9 hazard: a float
+// argument whose position bit is unset, so it would land in an integer register)
+// is caught.
+func TestCheckMasks(t *testing.T) {
+	cfg := defaultConfig
+	resolve(&cfg)
+	if err := checkMasks(expand(cfg)); err != nil {
+		t.Fatalf("defaultConfig expansion has a bad float mask: %v", err)
+	}
+
+	// A correct wrapper: two ints then a trailing float32 -> bit 2 set.
+	good := build(pattern{Name: "F", NumFloats: 1, FloatBits: 32, Layout: "trailing"}, 2)
+	if good.Mask != 0b100 {
+		t.Fatalf("precondition: good mask = %#b, want 0b100", good.Mask)
+	}
+	if err := checkMasks([]wrapper{good}); err != nil {
+		t.Fatalf("checkMasks rejected a correct wrapper: %v", err)
+	}
+
+	// Corrupt it: clear the float's position bit. checkMasks must catch it.
+	bad := good
+	bad.Mask = 0
+	if err := checkMasks([]wrapper{bad}); err == nil {
+		t.Fatal("checkMasks accepted a wrapper whose float mask omits the float argument")
+	}
+
+	// An extra bit with no matching float argument is also a mismatch.
+	extra := good
+	extra.Mask = 0b110
+	if err := checkMasks([]wrapper{extra}); err == nil {
+		t.Fatal("checkMasks accepted a wrapper whose mask sets a bit at a non-float position")
+	}
+}
+
 // TestValidateRejects covers the guardrails that stop an unrepresentable shape from
 // generating a miscalling wrapper.
 func TestValidateRejects(t *testing.T) {

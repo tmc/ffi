@@ -143,6 +143,9 @@ func main() {
 		FFIImport: *ffiImport,
 	}
 	data.Wrappers = expand(cfg)
+	if err := checkMasks(data.Wrappers); err != nil {
+		log.Fatal(err)
+	}
 	data.NeedMath = needMath(data.Wrappers)
 	if err := tmpl.Execute(&buf, data); err != nil {
 		log.Fatalf("template: %v", err)
@@ -358,6 +361,33 @@ func resultKind(p pattern) string {
 		return "float"
 	}
 	return "int"
+}
+
+// checkMasks verifies, for every wrapper, that its float-position mask names
+// exactly the float parameters and nothing else. A wrong mask is silent at
+// compile time — an unset bit lands a float in an integer register (a few-ULP
+// result corruption), an extra bit reads an integer word as a float — so this
+// re-derives the expected mask independently from the resolved parameter list
+// rather than trusting the bit-shifting in build, and fails generation on any
+// mismatch. It is the generator's own guard on the invariant every emitted
+// Call<N>Float<W>xM wrapper depends on.
+func checkMasks(ws []wrapper) error {
+	for _, w := range ws {
+		var want uint32
+		for _, a := range w.Params {
+			if !a.Float {
+				continue
+			}
+			if a.Pos < 0 || a.Pos >= maxTotalArgs {
+				return fmt.Errorf("%s: float argument %q at position %d is out of range [0, %d)", w.Name, a.Name, a.Pos, maxTotalArgs)
+			}
+			want |= 1 << uint(a.Pos)
+		}
+		if want != w.Mask {
+			return fmt.Errorf("%s: float mask %#b does not match the float arguments (want %#b)", w.Name, w.Mask, want)
+		}
+	}
+	return nil
 }
 
 // wrapperSuffix builds the name suffix after "Call": the integer count, then the
