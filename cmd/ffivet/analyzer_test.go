@@ -26,6 +26,15 @@ func TestAnalyzerForwarder(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer, "forwarder")
 }
 
+// TestAnalyzerVariadicForwarder checks the variadic slice-copy forwarder shape: an
+// entry point taking ...uintptr that copies into a slice and forwards to a pinning
+// SyscallN. The pin does not transfer to a caller that launders a Go pointer through
+// the forwarder, so a caller without a KeepAlive must be flagged.
+func TestAnalyzerVariadicForwarder(t *testing.T) {
+	defer setFlags("variadicforwarder", "msgSend", false)()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "variadicforwarder")
+}
+
 // setFlags overrides the analyzer's flag-backed globals for a test and returns a
 // function that restores them.
 func setFlags(pkg, funcs string, pins bool) func() {
