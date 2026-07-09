@@ -646,6 +646,11 @@ var puregoTmpl = template.Must(template.New("purego").Funcs(funcs).Parse(`// Cod
 // variadic, so the integer-only wrappers allocate a slice for the argument list; the
 // trailing-float variants are fixed-arity and do not.
 //
+// These wrappers, and the purego SyscallN / Syscall<N>Float<W>x1 entry points they
+// call, all carry //go:uintptrescapes and so pin their own pointer arguments. Lint
+// call sites with cmd/ffivet using -target-pins (for example: ffivet -pkg <this
+// package> -funcs Call0,Call1,... -target-pins).
+//
 // The integer-only wrappers call purego.SyscallN, which is available in released
 // purego. The trailing-float wrappers call the purego.Syscall<N>Float32x1 /
 // Syscall<N>Float64x1 family, which requires a purego version that exports those
