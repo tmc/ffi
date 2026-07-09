@@ -165,3 +165,15 @@ func notFFI(p *int) {
 	other := struct{ CallN func(uintptr, uintptr) }{CallN: func(uintptr, uintptr) {}}
 	other.CallN(uintptr(unsafe.Pointer(p)), 0) // no diagnostic: not github.com/tmc/ffi
 }
+
+// enclosingEscapes: the enclosing function carries //go:uintptrescapes, so the
+// compiler pins every pointer converted to uintptr in its call arguments for the
+// call's duration. No KeepAlive is needed and none must be demanded — this is the
+// generated-wrapper / forwarder shape.
+//
+//go:uintptrescapes
+func enclosingEscapes(p *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	ints[0] = uintptr(unsafe.Pointer(p)) // no diagnostic: enclosing //go:uintptrescapes pins it
+	ffi.Call(1, 1, &ints, 0)
+}

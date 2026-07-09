@@ -17,6 +17,20 @@
 // pointer arithmetic (unsafe.Add / unsafe.Slice over such a pointer), and through
 // a named type whose underlying type is uintptr.
 //
+// A laundering is accepted — not flagged — when any of three conditions holds: the
+// enclosing function carries //go:uintptrescapes (the compiler pins its call
+// arguments), the call target itself pins (see -target-pins), or a post-call
+// keep-alive covers it. These are interchangeable ways to discharge the same
+// obligation.
+//
+// The -pkg and -funcs flags retarget the check at an ejected copy of the funnel: a
+// downstream package may vendor the Call/CallFloat funnel under its own import path
+// and generate typed Call<N> wrappers over it. Point ffivet at that package with
+// -pkg <path> -funcs Call1,Call2,... to lint those call sites with the same rules,
+// rather than maintaining a forked analyzer. Set -target-pins when the configured
+// entry points carry //go:uintptrescapes (the generated wrappers do; the bare
+// ffi.Call/CallFloat funnel does not).
+//
 // It is a lint, not a proof: it does not follow a pointer laundered through
 // another function or stored on the heap, and when it cannot identify the laundered
 // variable it falls back to accepting any post-call keep-alive. Treat a clean run
@@ -25,29 +39,79 @@
 package main
 
 import (
+	"flag"
 	"go/ast"
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
 )
 
-const ffiPkgPath = "github.com/tmc/ffi"
+// defaultPkgPath and defaultFuncs target ffi's own Call/CallFloat entry points.
+// The -pkg and -funcs flags retarget the same checks at an ejected copy of the
+// funnel (e.g. a downstream mlxpurego.Call*), so the one analyzer lints both
+// rather than a forked copy per consumer.
+const defaultPkgPath = "github.com/tmc/ffi"
+const defaultFuncs = "Call,CallFloat"
 
 const diagMsg = "Go pointer passed to ffi call as uintptr without keeping it alive; " +
 	"the GC may move or free it during the call — add runtime.KeepAlive after the call, " +
 	"pin it with runtime.Pinner, or use C-allocated memory"
+
+// pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
+// them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
+// targetPins declares that the configured entry points themselves carry
+// //go:uintptrescapes (so they pin their own pointer arguments); it is false for
+// ffi.Call/CallFloat, which do not pin and require the caller to keep alive.
+var (
+	pkgPath    = defaultPkgPath
+	funcNames  = defaultFuncs
+	targetPins = false
+)
 
 // analyzer is the ffivet Analyzer.
 var analyzer = &analysis.Analyzer{
 	Name:     "ffivet",
 	Doc:      "report Go pointers passed to ffi calls without being kept alive across the call",
 	URL:      "https://pkg.go.dev/github.com/tmc/ffi/cmd/ffivet",
+	Flags:    newFlags(),
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
+}
+
+// newFlags registers -pkg and -funcs on the analyzer's flag set.
+func newFlags() flag.FlagSet {
+	fs := flag.NewFlagSet("ffivet", flag.ExitOnError)
+	fs.StringVar(&pkgPath, "pkg", defaultPkgPath,
+		"import path of the package whose call entry points to check")
+	fs.StringVar(&funcNames, "funcs", defaultFuncs,
+		"comma-separated exact function names to treat as call entry points; "+
+			"empty means any exported name starting with \"Call\"")
+	fs.BoolVar(&targetPins, "target-pins", false,
+		"treat the configured entry points as carrying //go:uintptrescapes (they pin "+
+			"their own pointer arguments); set when checking generated wrappers, leave "+
+			"off for the ffi.Call/CallFloat funnel")
+	return *fs
+}
+
+// targetFuncs returns the configured entry-point names as a set, or nil when the
+// -funcs value is empty (meaning "any Call*-prefixed name").
+func targetFuncs() map[string]bool {
+	funcNames = strings.TrimSpace(funcNames)
+	if funcNames == "" {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, name := range strings.Split(funcNames, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			set[name] = true
+		}
+	}
+	return set
 }
 
 // launderSite is a place a Go pointer is converted to a uintptr (or a value
@@ -69,32 +133,60 @@ type guardSite struct {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	if !slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool {
-		return p.Path() == ffiPkgPath
+	// The target funnel may be an imported package or, for the ejected copy, the
+	// package under analysis itself (its wrappers call a local Call). Check both.
+	if pass.Pkg.Path() != pkgPath && !slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool {
+		return p.Path() == pkgPath
 	}) {
-		return nil, nil // package does not use ffi; nothing to check
+		return nil, nil // package does not use the target funnel; nothing to check
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)}, func(n ast.Node) {
 		var body *ast.BlockStmt
+		enclosingPins := false
 		switch fn := n.(type) {
 		case *ast.FuncDecl:
 			body = fn.Body
+			// (a) An enclosing //go:uintptrescapes pins every pointer converted to
+			// uintptr in this function's own call arguments — the forwarder shape.
+			enclosingPins = hasUintptrescapes(fn.Doc)
 		case *ast.FuncLit:
 			body = fn.Body
 		}
 		if body != nil {
-			checkFunc(pass, body)
+			checkFunc(pass, body, enclosingPins)
 		}
 	})
 	return nil, nil
 }
 
+// hasUintptrescapes reports whether a doc comment group carries the
+// //go:uintptrescapes compiler directive.
+func hasUintptrescapes(doc *ast.CommentGroup) bool {
+	if doc == nil {
+		return false
+	}
+	for _, c := range doc.List {
+		if strings.TrimSpace(c.Text) == "//go:uintptrescapes" {
+			return true
+		}
+	}
+	return false
+}
+
 // checkFunc analyzes a single function body. It scans only the statements directly
 // in this body (not nested func literals, which are analyzed as their own units),
-// so a keep-alive in a sibling closure does not mask a leak here.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt) {
+// so a keep-alive in a sibling closure does not mask a leak here. When enclosingPins
+// is true the function carries //go:uintptrescapes, which the compiler honors by
+// pinning every uintptr-converted call argument for the call's duration — so there
+// is nothing to flag.
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool) {
+	// (a) enclosing directive, or (b) the configured targets pin themselves: either
+	// discharges the obligation for every laundering in this body.
+	if enclosingPins || targetPins {
+		return
+	}
 	calls := ffiCalls(pass, body)
 	if len(calls) == 0 {
 		return
@@ -163,19 +255,26 @@ func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt) []*ast.CallExpr {
 	return out
 }
 
-// isFFICall reports whether call invokes an exported function in the ffi package.
+// isFFICall reports whether call invokes a configured call entry point in the
+// target package. The call may be package-qualified (ffi.Call) or, for the ejected
+// funnel analyzed in its own package, a bare identifier (Call).
 func isFFICall(pass *analysis.Pass, call *ast.CallExpr) bool {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
+	var fn *types.Func
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		fn, _ = pass.TypesInfo.Uses[fun.Sel].(*types.Func)
+	case *ast.Ident:
+		fn, _ = pass.TypesInfo.Uses[fun].(*types.Func)
+	}
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != pkgPath {
 		return false
 	}
-	fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != ffiPkgPath {
-		return false
-	}
-	// The ffi package's exported call entry points are Call and CallFloat; both
-	// start with "Call", so a prefix match selects them (and nothing else).
 	name := fn.Name()
+	if funcs := targetFuncs(); funcs != nil {
+		return funcs[name]
+	}
+	// Empty -funcs: any exported name starting with "Call" (Call, CallFloat, and
+	// the generated Call<N>... wrappers of an ejected funnel).
 	return len(name) >= 4 && name[:4] == "Call"
 }
 
