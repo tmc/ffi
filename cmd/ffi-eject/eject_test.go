@@ -228,6 +228,56 @@ func TestEjectedDispatchReentrancySafe(t *testing.T) {
 	}
 }
 
+// TestEjectedFakecgoAssert checks that linkname mode emits a build-tagged assertion
+// making the cgo=0 fakecgo dependency explicit: a //go:build !cgo file that links
+// runtime.iscgo and fails at init if fakecgo did not bootstrap.
+func TestEjectedFakecgoAssert(t *testing.T) {
+	repo := repoRoot(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "ffi")
+	if err := run(options{
+		src:           repo,
+		mod:           repo,
+		out:           out,
+		pkg:           "ffi",
+		mode:          "linkname",
+		puregoVersion: "v0.11.0-alpha.6",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(out, "fakecgo_assert.go"))
+	if err != nil {
+		t.Fatalf("linkname mode did not emit fakecgo_assert.go: %v", err)
+	}
+	src := string(data)
+
+	// The assert must be cgo=0 only — under cgo=1 the real cgocall bootstrap runs.
+	if !hasBuildLine(src, "//go:build !cgo") {
+		t.Errorf("fakecgo_assert.go missing //go:build !cgo tag:\n%s", src)
+	}
+	if !strings.Contains(src, "//go:linkname ejectedIsCgo runtime.iscgo") {
+		t.Error("fakecgo_assert.go does not link runtime.iscgo, so it cannot detect a missing fakecgo bootstrap")
+	}
+	if !strings.Contains(src, "func init()") || !strings.Contains(src, "panic(") {
+		t.Error("fakecgo_assert.go does not panic at init when the bootstrap is absent")
+	}
+	if !strings.Contains(src, "package ffi") {
+		t.Error("fakecgo_assert.go is not in the ejected package")
+	}
+}
+
+// hasBuildLine reports whether src contains line as a full trimmed line (not as a
+// substring of prose).
+func hasBuildLine(src, line string) bool {
+	for _, l := range strings.Split(src, "\n") {
+		if strings.TrimSpace(l) == line {
+			return true
+		}
+	}
+	return false
+}
+
 func assertPrefixedDynamicImport(t *testing.T, name string) {
 	t.Helper()
 	data, err := os.ReadFile(name)
