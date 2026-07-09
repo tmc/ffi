@@ -173,7 +173,8 @@ func isFFICall(pass *analysis.Pass, call *ast.CallExpr) bool {
 	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != ffiPkgPath {
 		return false
 	}
-	// All exported entry points are named Call... (Call, CallN, Call0Float32, ...).
+	// The ffi package's exported call entry points are Call and CallFloat; both
+	// start with "Call", so a prefix match selects them (and nothing else).
 	name := fn.Name()
 	return len(name) >= 4 && name[:4] == "Call"
 }

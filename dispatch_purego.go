@@ -1,5 +1,5 @@
 // dispatch is the ABI trampoline invocation for the funnel: purego's syscallX
-// trampoline, reached via //go:linkname. This is the zero-allocation hot path, and it
+// trampoline, reached via //go:linkname. This is the hot path, and it
 // carries the entire purego coupling — the syscallArgs layout mirror and the
 // syscallXABI0 + runtime.cgocall linknames — guarded by abi_guard_test.go and
 // abi_layout_test.go. Isolating it here keeps call_funnel.go (validation + the
@@ -10,7 +10,6 @@
 package ffi
 
 import (
-	"sync"
 	"unsafe"
 
 	_ "github.com/ebitengine/purego" // run purego init so syscallXABI0 is populated
@@ -26,24 +25,37 @@ type syscallArgs struct {
 	arm64_r8                                                                            uintptr
 }
 
+// runtime_cgocall is deliberately NOT marked //go:noescape. Its arg must escape to
+// the heap: purego's trampoline writes the results back into the pointed-to struct,
+// and on a Go->C->Go path a nested callback can grow the goroutine stack mid-call,
+// which relocates any stack-resident struct — so the trampoline would write to the
+// stale address and the post-cgocall read would return garbage (see dispatch). A
+// heap address is stable across stack growth, so letting the struct escape is what
+// makes dispatch correct under deep reentrancy. This costs one allocation per call.
+//
 //go:linkname runtime_cgocall runtime.cgocall
 func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
 
 //go:linkname syscallXABI0 github.com/ebitengine/purego.syscallXABI0
 var syscallXABI0 uintptr
 
-// argsPool recycles *syscallArgs. Unlike purego's pool, it holds OUR type, so we
-// control Get/Put and stay allocation-free.
-var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
-
-// dispatch is the single marshalling core. It fills a pooled shadow struct with the
-// integer and floating-point register files, invokes purego's trampoline, and
-// returns the first two integer result registers, the errno slot, and the first
-// floating-point result register. route in call_funnel.go is the only caller, so the
-// ABI-critical struct literal lives in one place.
+// dispatch is the single marshalling core. It fills a shadow struct with the integer
+// and floating-point register files, invokes purego's trampoline, and returns the
+// first two integer result registers, the errno slot, and the first floating-point
+// result register. route in call_funnel.go is the only caller, so the ABI-critical
+// struct literal lives in one place.
+//
+// The struct is a per-call local, not pooled. purego's syscallX trampoline writes the
+// results back into it, so it must stay valid — and at a stable address — for the
+// post-cgocall read. On a Go->C->Go path (a C function that calls back into Go, whose
+// callback makes another ffi call), a shared pooled struct would be recycled by the
+// nested call while the outer call still needs it, corrupting the outer results; a
+// per-call local cannot be shared, so it is reentrancy-safe by construction. It
+// escapes to the heap (runtime_cgocall is not //go:noescape) so its address survives
+// a goroutine stack move triggered by a deeply nested callback. This is one
+// allocation per call, the price of reentrancy safety.
 func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
-	s := argsPool.Get().(*syscallArgs)
-	*s = syscallArgs{
+	s := syscallArgs{
 		fn: fn,
 		a1: ints[0], a2: ints[1], a3: ints[2], a4: ints[3],
 		a5: ints[4], a6: ints[5], a7: ints[6], a8: ints[7],
@@ -57,8 +69,7 @@ func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r
 		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
 		arm64_r8: 0,
 	}
-	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
+	runtime_cgocall(syscallXABI0, unsafe.Pointer(&s))
 	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
-	argsPool.Put(s)
 	return
 }

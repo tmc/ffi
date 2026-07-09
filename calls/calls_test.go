@@ -98,17 +98,19 @@ func TestFloat32x2(t *testing.T) {
 	}
 }
 
-// TestZeroAlloc gates the generated wrappers' defining property: no allocation per
-// call, on both the integer and the float paths.
-func TestZeroAlloc(t *testing.T) {
+// TestAllocBudget gates the generated wrappers' allocation budget: at most one word
+// per call, on both the integer and the float paths. The one allowed allocation is the
+// dispatch shadow struct, which must escape to the heap for reentrancy safety (see
+// ../dispatch_purego.go). Anything above one is a regression.
+func TestAllocBudget(t *testing.T) {
 	addi := buildSym(t, `#include <stdint.h>
 int64_t addi(int64_t a, int64_t b){ return a + b; }`, "addi")
-	if a := testing.AllocsPerRun(1000, func() { Call2(addi, 2, 3) }); a != 0 {
-		t.Fatalf("Call2 = %v allocs/op, want 0", a)
+	if a := testing.AllocsPerRun(1000, func() { Call2(addi, 2, 3) }); a > 1 {
+		t.Fatalf("Call2 = %v allocs/op, want <= 1", a)
 	}
 	mix := buildSym(t, `#include <stdint.h>
 float mix(int64_t a, int64_t b, float f){ return (float)(a + b) + f; }`, "mix")
-	if a := testing.AllocsPerRun(1000, func() { Call2Float32x1(mix, 10, 20, 2.5) }); a != 0 {
-		t.Fatalf("Call2Float32x1 = %v allocs/op, want 0", a)
+	if a := testing.AllocsPerRun(1000, func() { Call2Float32x1(mix, 10, 20, 2.5) }); a > 1 {
+		t.Fatalf("Call2Float32x1 = %v allocs/op, want <= 1", a)
 	}
 }

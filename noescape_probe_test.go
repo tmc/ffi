@@ -1,8 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// noescape_probe_test.go is the pre-build soundness probe for the ffi-eject
-// generator's noescape/U-variant emission (design step 0). It establishes, on
-// ffi's real Call path, the exact boundary a GENERATED wrapper must enforce:
+// noescape_probe_test.go is the soundness probe for pointer pinning across the
+// Call funnel. It establishes, on ffi's real Call path, the exact boundary any
+// wrapper that passes a Go-pointer buffer through the funnel must enforce:
 //
 //   - U-VARIANT (sound): the caller converts &buf to uintptr in its OWN frame and
 //     calls runtime.KeepAlive(&buf) AFTER Call returns. buf stays pinned across
@@ -131,7 +129,7 @@ func TestNoescapeProbe_NaiveUnsafe(t *testing.T) {
 	}
 
 	if naiveReclaimed == 0 {
-		t.Fatalf("probe inconclusive: 0/2000 laundered-only buffers were reclaimed mid-window; "+
+		t.Fatalf("probe inconclusive: 0/2000 laundered-only buffers were reclaimed mid-window; " +
 			"expected the finalizer to fire without a typed ref (GC tuning issue in the probe)")
 	}
 	if controlReclaimed != 0 {

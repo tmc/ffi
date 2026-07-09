@@ -1,5 +1,5 @@
 // This file exposes purego's reflection-based calling and callback features
-// through ffi, for the C signatures the zero-allocation [Call]/[CallFloat] funnel
+// through ffi, for the C signatures the [Call]/[CallFloat] funnel
 // cannot express: struct-by-value arguments and returns, C-to-Go callbacks,
 // float-returning and variadic functions with real Go types instead of a
 // positional array and float mask.
@@ -39,8 +39,8 @@ import "github.com/ebitengine/purego"
 // through syscall.SyscallN's second result register, matching ffi's own
 // [CallFloat] path there.
 //
-// Unlike [Call], calls made through the bound function use reflection and are not
-// allocation-free.
+// Unlike [Call], calls made through the bound function use reflection and allocate
+// per call for the argument marshalling, well beyond [Call]'s single allocation.
 func Register(fptr any, fn uintptr) {
 	purego.RegisterFunc(fptr, fn)
 }
