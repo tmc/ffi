@@ -165,6 +165,11 @@ func goType(qt string) (string, error) {
 // value is one of classify's known names, so slot classification stays in one
 // place. Signed/unsigned integers of a given width share a slot, so the exact Go
 // signedness here only affects the wrapper's parameter type, not the ABI.
+//
+// The long and unsigned long mappings assume an LP64 data model (long is 64-bit),
+// which holds on the Linux, macOS, and other 64-bit Unix targets ffi supports. It
+// is wrong for LLP64 (Windows, where long is 32-bit) and for any 32-bit target; a
+// port to those must widen long by target, not by this table.
 var cScalarToGo = map[string]string{
 	"float":  "float32",
 	"double": "float64",
@@ -177,8 +182,8 @@ var cScalarToGo = map[string]string{
 	"int":                "int32",
 	"unsigned int":       "uint32",
 	"unsigned":           "uint32",
-	"long":               "int64",
-	"unsigned long":      "uint64",
+	"long":               "int64",  // LP64 only; see the doc comment above
+	"unsigned long":      "uint64", // LP64 only; see the doc comment above
 	"long long":          "int64",
 	"unsigned long long": "uint64",
 	"size_t":             "uintptr",
