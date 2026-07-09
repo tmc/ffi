@@ -28,6 +28,7 @@ func TestEjectLinknameEndToEnd(t *testing.T) {
 		pkg:           "ffi",
 		mode:          "linkname",
 		puregoVersion: puregoVersion,
+		withWrappers:  true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +37,6 @@ func TestEjectLinknameEndToEnd(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "pow_test.go"), `package ejecttest
 
 import (
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,11 +68,7 @@ func TestEjectedPowf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var args [ffi.MaxArgs]uintptr
-	args[0] = uintptr(math.Float32bits(2))
-	args[1] = uintptr(math.Float32bits(10))
-	_, rf1 := ffi.CallFloat(fn, 2, &args, 0b11)
-	if got := math.Float32frombits(uint32(rf1)); got != 1024 {
+	if got := ffi.Call0Float32x2(fn, 2, 10); got != 1024 {
 		t.Fatalf("powf(2, 10) = %v, want 1024", got)
 	}
 }

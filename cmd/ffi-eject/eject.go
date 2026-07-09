@@ -100,9 +100,11 @@ func planLinkname(o options) ([]plannedFile, error) {
 	)
 
 	if o.withWrappers {
-		// TODO(step3): invoke ffi-callgen with o.callgenConfig, emitting calls.go
-		// (incl. step-3.5 noescape U-variants for buffer/out-param wrappers).
-		plan = append(plan, plannedFile{name: "calls.go", origin: "gen:ffi-callgen", content: ""})
+		content, err := generateWrappers(src, o)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, plannedFile{name: "calls.go", origin: "gen:ffi-callgen", content: content})
 	}
 	return plan, nil
 }
@@ -174,6 +176,34 @@ func goListModuleField(modDir, module, format string) (string, error) {
 		return "", fmt.Errorf("go list -m %s: %w\n%s", module, err, bytes.TrimSpace(out))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func generateWrappers(src string, o options) (string, error) {
+	outDir, err := os.MkdirTemp("", "ffi-eject-callgen-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(outDir)
+
+	out := filepath.Join(outDir, "calls.go")
+	args := []string{"run", ".", "-o", out, "-pkg", o.pkg, "-ffi-import", ""}
+	if o.callgenConfig != "" {
+		configPath, err := filepath.Abs(o.callgenConfig)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "-config", configPath)
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Dir = filepath.Join(src, "cmd", "ffi-callgen")
+	if outBytes, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("run ffi-callgen: %w\n%s", err, bytes.TrimSpace(outBytes))
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		return "", fmt.Errorf("read generated wrappers: %w", err)
+	}
+	return string(data), nil
 }
 
 // emitGoModFragment returns the require line the consumer must have so the

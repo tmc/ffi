@@ -24,9 +24,8 @@
 package calls
 
 import (
-	"math"
-
 	"github.com/tmc/ffi"
+	"math"
 )
 
 // Call0 calls fn with 0 integer argument word(s) and returns the integer result.
@@ -81,6 +80,168 @@ func Call4(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
 	args[2] = a3
 	args[3] = a4
 	r1, _, _ := ffi.Call(fn, 4, &args, 0)
+	return uintptr(r1)
+}
+
+// Call5 calls fn with 5 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call5(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	r1, _, _ := ffi.Call(fn, 5, &args, 0)
+	return uintptr(r1)
+}
+
+// Call6 calls fn with 6 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call6(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	r1, _, _ := ffi.Call(fn, 6, &args, 0)
+	return uintptr(r1)
+}
+
+// Call7 calls fn with 7 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call7(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	r1, _, _ := ffi.Call(fn, 7, &args, 0)
+	return uintptr(r1)
+}
+
+// Call8 calls fn with 8 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call8(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	r1, _, _ := ffi.Call(fn, 8, &args, 0)
+	return uintptr(r1)
+}
+
+// Call9 calls fn with 9 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call9(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	r1, _, _ := ffi.Call(fn, 9, &args, 0)
+	return uintptr(r1)
+}
+
+// Call10 calls fn with 10 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call10(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	r1, _, _ := ffi.Call(fn, 10, &args, 0)
+	return uintptr(r1)
+}
+
+// Call11 calls fn with 11 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call11(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	r1, _, _ := ffi.Call(fn, 11, &args, 0)
+	return uintptr(r1)
+}
+
+// Call12 calls fn with 12 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call12(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	r1, _, _ := ffi.Call(fn, 12, &args, 0)
+	return uintptr(r1)
+}
+
+// Call13 calls fn with 13 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
+func Call13(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) uintptr {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = a13
+	r1, _, _ := ffi.Call(fn, 13, &args, 0)
 	return uintptr(r1)
 }
 
@@ -144,6 +305,177 @@ func Call4Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 	return math.Float32frombits(uint32(rf1))
 }
 
+// Call5Float32x1 calls fn with 5 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call5Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 6, &args, 0b100000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call6Float32x1 calls fn with 6 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call6Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b1000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call7Float32x1 calls fn with 7 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call7Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b10000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call8Float32x1 calls fn with 8 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call8Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b100000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call9Float32x1 calls fn with 9 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call9Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b1000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call10Float32x1 calls fn with 10 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call10Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b10000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call11Float32x1 calls fn with 11 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call11Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b100000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call12Float32x1 calls fn with 12 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call12Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b1000000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call13Float32x1 calls fn with 13 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call13Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = a13
+	args[13] = uintptr(math.Float32bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b10000000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
 // Call0Float64x1 calls fn with 0 integer argument word(s) and 1 trailing C double(s) and returns the double result.
 //
 //go:uintptrescapes
@@ -201,6 +533,177 @@ func Call4Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 	args[3] = a4
 	args[4] = uintptr(math.Float64bits(f1))
 	_, rf1 := ffi.CallFloat(fn, 5, &args, 0b10000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call5Float64x1 calls fn with 5 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call5Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 6, &args, 0b100000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call6Float64x1 calls fn with 6 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call6Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b1000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call7Float64x1 calls fn with 7 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call7Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b10000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call8Float64x1 calls fn with 8 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call8Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b100000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call9Float64x1 calls fn with 9 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call9Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b1000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call10Float64x1 calls fn with 10 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call10Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b10000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call11Float64x1 calls fn with 11 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call11Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b100000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call12Float64x1 calls fn with 12 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call12Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b1000000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call13Float64x1 calls fn with 13 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call13Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = a13
+	args[13] = uintptr(math.Float64bits(f1))
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b10000000000000)
 	return math.Float64frombits(uint64(rf1))
 }
 
@@ -269,6 +772,186 @@ func Call4Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 	return math.Float32frombits(uint32(rf1))
 }
 
+// Call5Float32x2 calls fn with 5 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call5Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = uintptr(math.Float32bits(f1))
+	args[6] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b1100000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call6Float32x2 calls fn with 6 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call6Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = uintptr(math.Float32bits(f1))
+	args[7] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b11000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call7Float32x2 calls fn with 7 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call7Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = uintptr(math.Float32bits(f1))
+	args[8] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b110000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call8Float32x2 calls fn with 8 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call8Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = uintptr(math.Float32bits(f1))
+	args[9] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b1100000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call9Float32x2 calls fn with 9 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call9Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = uintptr(math.Float32bits(f1))
+	args[10] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b11000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call10Float32x2 calls fn with 10 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call10Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = uintptr(math.Float32bits(f1))
+	args[11] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b110000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call11Float32x2 calls fn with 11 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call11Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = uintptr(math.Float32bits(f1))
+	args[12] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b1100000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call12Float32x2 calls fn with 12 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call12Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = uintptr(math.Float32bits(f1))
+	args[13] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b11000000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call13Float32x2 calls fn with 13 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call13Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float32, f2 float32) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = a13
+	args[13] = uintptr(math.Float32bits(f1))
+	args[14] = uintptr(math.Float32bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 15, &args, 0b110000000000000)
+	return math.Float32frombits(uint32(rf1))
+}
+
 // Call0Float64x2 calls fn with 0 integer argument word(s) and 2 trailing C double(s) and returns the double result.
 //
 //go:uintptrescapes
@@ -334,6 +1017,186 @@ func Call4Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 	return math.Float64frombits(uint64(rf1))
 }
 
+// Call5Float64x2 calls fn with 5 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call5Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = uintptr(math.Float64bits(f1))
+	args[6] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b1100000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call6Float64x2 calls fn with 6 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call6Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = uintptr(math.Float64bits(f1))
+	args[7] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b11000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call7Float64x2 calls fn with 7 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call7Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = uintptr(math.Float64bits(f1))
+	args[8] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b110000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call8Float64x2 calls fn with 8 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call8Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = uintptr(math.Float64bits(f1))
+	args[9] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b1100000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call9Float64x2 calls fn with 9 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call9Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = uintptr(math.Float64bits(f1))
+	args[10] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b11000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call10Float64x2 calls fn with 10 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call10Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = uintptr(math.Float64bits(f1))
+	args[11] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b110000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call11Float64x2 calls fn with 11 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call11Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = uintptr(math.Float64bits(f1))
+	args[12] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b1100000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call12Float64x2 calls fn with 12 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call12Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = uintptr(math.Float64bits(f1))
+	args[13] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b11000000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call13Float64x2 calls fn with 13 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call13Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float64, f2 float64) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = a2
+	args[2] = a3
+	args[3] = a4
+	args[4] = a5
+	args[5] = a6
+	args[6] = a7
+	args[7] = a8
+	args[8] = a9
+	args[9] = a10
+	args[10] = a11
+	args[11] = a12
+	args[12] = a13
+	args[13] = uintptr(math.Float64bits(f1))
+	args[14] = uintptr(math.Float64bits(f2))
+	_, rf1 := ffi.CallFloat(fn, 15, &args, 0b110000000000000)
+	return math.Float64frombits(uint64(rf1))
+}
+
 // Call1InterleavedFloat32x1 calls fn with 1 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
 //
 //go:uintptrescapes
@@ -384,6 +1247,177 @@ func Call4InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 	return math.Float32frombits(uint32(rf1))
 }
 
+// Call5InterleavedFloat32x1 calls fn with 5 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call5InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	_, rf1 := ffi.CallFloat(fn, 6, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call6InterleavedFloat32x1 calls fn with 6 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call6InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call7InterleavedFloat32x1 calls fn with 7 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call7InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call8InterleavedFloat32x1 calls fn with 8 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call8InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call9InterleavedFloat32x1 calls fn with 9 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call9InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call10InterleavedFloat32x1 calls fn with 10 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call10InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call11InterleavedFloat32x1 calls fn with 11 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call11InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call12InterleavedFloat32x1 calls fn with 12 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call12InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	args[12] = a12
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
+// Call13InterleavedFloat32x1 calls fn with 13 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
+func Call13InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) float32 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float32bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	args[12] = a12
+	args[13] = a13
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b10)
+	return math.Float32frombits(uint32(rf1))
+}
+
 // Call1InterleavedFloat64x1 calls fn with 1 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
 //
 //go:uintptrescapes
@@ -431,5 +1465,176 @@ func Call4InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 	args[3] = a3
 	args[4] = a4
 	_, rf1 := ffi.CallFloat(fn, 5, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call5InterleavedFloat64x1 calls fn with 5 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call5InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	_, rf1 := ffi.CallFloat(fn, 6, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call6InterleavedFloat64x1 calls fn with 6 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call6InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	_, rf1 := ffi.CallFloat(fn, 7, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call7InterleavedFloat64x1 calls fn with 7 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call7InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	_, rf1 := ffi.CallFloat(fn, 8, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call8InterleavedFloat64x1 calls fn with 8 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call8InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	_, rf1 := ffi.CallFloat(fn, 9, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call9InterleavedFloat64x1 calls fn with 9 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call9InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	_, rf1 := ffi.CallFloat(fn, 10, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call10InterleavedFloat64x1 calls fn with 10 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call10InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	_, rf1 := ffi.CallFloat(fn, 11, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call11InterleavedFloat64x1 calls fn with 11 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call11InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	_, rf1 := ffi.CallFloat(fn, 12, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call12InterleavedFloat64x1 calls fn with 12 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call12InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	args[12] = a12
+	_, rf1 := ffi.CallFloat(fn, 13, &args, 0b10)
+	return math.Float64frombits(uint64(rf1))
+}
+
+// Call13InterleavedFloat64x1 calls fn with 13 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
+func Call13InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) float64 {
+	var args [ffi.MaxArgs]uintptr
+	args[0] = a1
+	args[1] = uintptr(math.Float64bits(f1))
+	args[2] = a2
+	args[3] = a3
+	args[4] = a4
+	args[5] = a5
+	args[6] = a6
+	args[7] = a7
+	args[8] = a8
+	args[9] = a9
+	args[10] = a10
+	args[11] = a11
+	args[12] = a12
+	args[13] = a13
+	_, rf1 := ffi.CallFloat(fn, 14, &args, 0b10)
 	return math.Float64frombits(uint64(rf1))
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"go/format"
 	"strings"
 	"testing"
 )
@@ -25,14 +27,41 @@ func TestExpandNames(t *testing.T) {
 		got[w.Name] = true
 	}
 	for _, name := range []string{
-		"Call0", "Call4",
-		"Call2Float32x1", "Call2Float64x1",
+		"Call0", "Call10", "Call13",
+		"Call2Float32x1", "Call8Float32x1", "Call2Float64x1",
 		"Call0Float32x2", "Call4Float64x2",
 		"Call1InterleavedFloat32x1", "Call2InterleavedFloat64x1",
 	} {
 		if !got[name] {
 			t.Errorf("expected wrapper %s in defaultConfig expansion, missing", name)
 		}
+	}
+}
+
+func TestTemplateLocalPackage(t *testing.T) {
+	cfg := config{MaxIntArgs: 1, Patterns: []pattern{{Name: "IntOnly", MaxInts: -1}}}
+	resolve(&cfg)
+	var buf bytes.Buffer
+	err := tmpl.Execute(&buf, output{
+		Package:  "ffi",
+		Wrappers: expand(cfg),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := format.Source(buf.Bytes())
+	if err != nil {
+		t.Fatalf("format: %v\n%s", err, buf.String())
+	}
+	text := string(src)
+	if strings.Contains(text, `"github.com/tmc/ffi"`) {
+		t.Fatalf("local package output imports github.com/tmc/ffi:\n%s", text)
+	}
+	if !strings.Contains(text, "var args [MaxArgs]uintptr") {
+		t.Fatalf("local package output does not use local MaxArgs:\n%s", text)
+	}
+	if !strings.Contains(text, "Call(fn, 1, &args, 0)") {
+		t.Fatalf("local package output does not call local Call:\n%s", text)
 	}
 }
 
