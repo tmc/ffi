@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -78,6 +79,110 @@ func TestEjectedPowf(t *testing.T) {
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ejected module go test: %v\n%s", err, out)
+	}
+}
+
+func TestEjectInlineCoexistsWithPurego(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("inline coexistence is proven and gated on darwin")
+	}
+	repo := repoRoot(t)
+	dir := t.TempDir()
+	puregoVersion := "v0.11.0-alpha.6"
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/inlinecoexist\n\ngo 1.25.0\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
+
+	err := run(options{
+		src:           repo,
+		mod:           repo,
+		out:           filepath.Join(dir, "internal", "ffi"),
+		pkg:           "ffi",
+		mode:          "inline",
+		prefix:        "forkffi_",
+		puregoVersion: puregoVersion,
+		withWrappers:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertInlineZeroDep(t, filepath.Join(dir, "internal", "ffi"))
+	assertPrefixedDynamicImport(t, filepath.Join(dir, "internal", "ffi", "vendor_dlfcn_darwin.go"))
+
+	writeFile(t, filepath.Join(dir, "main.go"), `package main
+
+import (
+	"fmt"
+
+	"github.com/ebitengine/purego"
+	fork "example.com/inlinecoexist/internal/ffi"
+)
+
+func main() {
+	h, err := purego.Dlopen("libSystem.dylib", purego.RTLD_NOW)
+	if err != nil {
+		panic(err)
+	}
+	pow, err := fork.Open("libSystem.dylib")
+	if err != nil {
+		panic(err)
+	}
+	fn, err := fork.Sym(pow, "powf")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("purego=%v fork=%v\n", h != 0, fork.Call0Float32x2(fn, 2, 10))
+}
+`)
+	cmd := exec.Command("go", "run", "-mod=mod", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("inline coexistence failed: %v\n%s", err, out)
+	}
+	if got := string(out); !strings.Contains(got, "purego=true fork=1024") {
+		t.Fatalf("inline coexistence output = %q, want purego=true fork=1024", got)
+	}
+}
+
+func assertInlineZeroDep(t *testing.T, dir string) {
+	t.Helper()
+	fragment, err := os.ReadFile(filepath.Join(dir, "go.mod.fragment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(fragment), "require github.com/ebitengine/purego") {
+		t.Fatalf("inline go.mod.fragment mentions purego:\n%s", fragment)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"github.com/ebitengine/purego"`) {
+			t.Fatalf("%s imports purego in inline mode", e.Name())
+		}
+	}
+}
+
+func assertPrefixedDynamicImport(t *testing.T, name string) {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "//go:cgo_import_dynamic forkffi_purego_dlopen dlopen ") {
+		t.Fatalf("dynamic import local alias was not prefixed correctly:\n%s", text)
+	}
+	if strings.Contains(text, "forkffi_dlopen \"/usr/lib") {
+		t.Fatalf("dynamic import real C symbol was prefixed:\n%s", text)
 	}
 }
 

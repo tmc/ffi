@@ -8,18 +8,31 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/tmc/ffi/internal/vendorcore"
 )
 
-// bridgeFiles are the tmc/ffi source files that constitute the zero-alloc bridge
-// in linkname mode. They are copied verbatim except for a package-name rewrite.
-// dispatch_purego.go and open_unix.go are the seam files; in inline mode they are
-// replaced (see the inline plan, not yet implemented).
-var bridgeFiles = []string{
+const puregoPath = "github.com/ebitengine/purego"
+
+// linknameBridgeFiles are the tmc/ffi source files that constitute the
+// zero-alloc bridge in linkname mode. They are copied verbatim except for a
+// package-name rewrite.
+var linknameBridgeFiles = []string{
 	"ffi.go",
 	"call_funnel.go",
 	"dispatch_purego.go",
 	"stub.s",
 	"open_unix.go",
+	"open_windows.go",
+	"call_windows_amd64.go",
+}
+
+// inlineBridgeFiles are the common bridge files for inline mode. The purego seam
+// files are replaced by generated local-trampoline and loader files.
+var inlineBridgeFiles = []string{
+	"ffi.go",
+	"call_funnel.go",
+	"stub.s",
 	"open_windows.go",
 	"call_windows_amd64.go",
 }
@@ -50,7 +63,7 @@ func run(o options) error {
 	case "linkname":
 		plan, err = planLinkname(o)
 	case "inline":
-		return fmt.Errorf("-mode=inline is not yet implemented (design step 4); use -mode=linkname")
+		plan, err = planInline(o)
 	}
 	if err != nil {
 		return err
@@ -68,7 +81,7 @@ func run(o options) error {
 // the consumer's tree (design R1/C3 — the guard fails loudly in the consumer's CI
 // if a purego bump drifts the syscallArgs layout the linkname depends on).
 func planLinkname(o options) ([]plannedFile, error) {
-	files := bridgeFiles
+	files := linknameBridgeFiles
 	if o.withRegister {
 		files = append(append([]string{}, files...), registerFiles...)
 	}
@@ -99,6 +112,48 @@ func planLinkname(o options) ([]plannedFile, error) {
 		plannedFile{name: "abi_guard_ejected_test.go", origin: "emit:abi-guard", content: emitABIGuard(o.pkg, ver)},
 	)
 
+	if o.withWrappers {
+		content, err := generateWrappers(src, o)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, plannedFile{name: "calls.go", origin: "gen:ffi-callgen", content: content})
+	}
+	return plan, nil
+}
+
+func planInline(o options) ([]plannedFile, error) {
+	src, err := resolveFFISource(o)
+	if err != nil {
+		return nil, err
+	}
+	puregoSrc, puregoVersion, err := resolvePurego(o)
+	if err != nil {
+		return nil, err
+	}
+
+	var plan []plannedFile
+	for _, f := range inlineBridgeFiles {
+		content, err := copyBridgeFile(src, f, o.pkg)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, plannedFile{
+			name:    f,
+			origin:  "copy:" + filepath.Join(src, f),
+			content: content,
+		})
+	}
+
+	inlineFiles, err := generateInlineFiles(o, puregoSrc, puregoVersion)
+	if err != nil {
+		return nil, err
+	}
+	plan = append(plan, inlineFiles...)
+	plan = append(plan,
+		plannedFile{name: "go.mod.fragment", origin: "emit:go.mod", content: emitInlineGoModFragment()},
+		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion)},
+	)
 	if o.withWrappers {
 		content, err := generateWrappers(src, o)
 		if err != nil {
@@ -160,6 +215,28 @@ func resolvePuregoVersion(o options) (string, error) {
 	return version, nil
 }
 
+func resolvePurego(o options) (dir, version string, err error) {
+	dir, err = goListModuleDir(o.mod, puregoPath)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve purego source from -mod: %w", err)
+	}
+	version = o.puregoVersion
+	if version == "" {
+		version, err = goListModuleVersion(o.mod, puregoPath)
+		if err != nil {
+			return "", "", fmt.Errorf("resolve purego version from -mod: %w", err)
+		}
+	}
+	if version == "" {
+		return "", "", fmt.Errorf("%s has no module version; pass -purego-version", puregoPath)
+	}
+	dir, err = cleanDir(dir)
+	if err != nil {
+		return "", "", err
+	}
+	return dir, version, nil
+}
+
 func goListModuleDir(modDir, module string) (string, error) {
 	return goListModuleField(modDir, module, "{{.Dir}}")
 }
@@ -206,6 +283,57 @@ func generateWrappers(src string, o options) (string, error) {
 	return string(data), nil
 }
 
+func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedFile, error) {
+	var out []plannedFile
+	for _, arch := range []string{"amd64", "arm64"} {
+		body, err := os.ReadFile(filepath.Join(puregoSrc, "sys_"+arch+".s"))
+		if err != nil {
+			return nil, fmt.Errorf("read purego sys_%s.s: %w", arch, err)
+		}
+		kept, err := vendorcore.SliceTrampoline(string(body))
+		if err != nil {
+			return nil, fmt.Errorf("slice purego sys_%s.s: %w", arch, err)
+		}
+		name := "vendor_sys_" + arch + ".s"
+		out = append(out, plannedFile{
+			name:    name,
+			origin:  "slice:" + filepath.Join(puregoSrc, "sys_"+arch+".s"),
+			content: inlineHeader(puregoVersion, "purego syscallX trampoline, prefixed for inline ffi-eject output.") + "\n" + vendorcore.ApplyPrefix(o.prefix, kept),
+		})
+	}
+
+	stubs, err := os.ReadFile(filepath.Join(puregoSrc, "dlfcn_stubs.s"))
+	if err != nil {
+		return nil, fmt.Errorf("read purego dlfcn_stubs.s: %w", err)
+	}
+	out = append(out, plannedFile{
+		name:    "vendor_dlfcn_stubs.s",
+		origin:  "copy:" + filepath.Join(puregoSrc, "dlfcn_stubs.s"),
+		content: inlineHeader(puregoVersion, "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego.") + "\n" + vendorcore.ApplyPrefix(o.prefix, vendorcore.StripSPDX(string(stubs))),
+	})
+
+	out = append(out,
+		plannedFile{name: "dispatch_inline.go", origin: "emit:inline-dispatch", content: emitDispatchInline(o.pkg)},
+		plannedFile{name: "vendor_loader_unix.go", origin: "emit:inline-loader", content: emitVendorLoaderUnix(o.pkg, o.prefix)},
+		plannedFile{name: "vendor_loader_error.go", origin: "emit:inline-loader-errors", content: emitVendorLoaderError(o.pkg)},
+		plannedFile{name: "vendor_dlfcn_darwin.go", origin: "emit:inline-dlfcn-darwin", content: inlineHeader(puregoVersion, "Darwin dynamic imports for inline mode. This is the proven inline target.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnDarwin(o.pkg))},
+		plannedFile{name: "vendor_dlfcn_linux.go", origin: "emit:inline-dlfcn-linux", content: inlineHeader(puregoVersion, "Linux dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnLinux(o.pkg))},
+		plannedFile{name: "vendor_dlfcn_freebsd.go", origin: "emit:inline-dlfcn-freebsd", content: inlineHeader(puregoVersion, "FreeBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnFreeBSD(o.pkg))},
+		plannedFile{name: "vendor_dlfcn_netbsd.go", origin: "emit:inline-dlfcn-netbsd", content: inlineHeader(puregoVersion, "NetBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnNetBSD(o.pkg))},
+		plannedFile{name: "vendor_cgo.go", origin: "emit:inline-cgo", content: inlineHeader(puregoVersion, "CGO_ENABLED=1 bootstrap for runtime.cgocall. CGO_ENABLED=0 fakecgo is not vendored.") + "\n" + emitVendorCgo(o.pkg)},
+	)
+	return out, nil
+}
+
+func inlineHeader(puregoVersion, note string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "// Code generated by ffi-eject from %s %s; DO NOT EDIT.\n", puregoPath, puregoVersion)
+	if note != "" {
+		fmt.Fprintf(&b, "// %s\n", note)
+	}
+	return b.String()
+}
+
 // emitGoModFragment returns the require line the consumer must have so the
 // linkname target resolves. The version is pinned EXACTLY (not a range): the
 // //go:linkname to purego.syscallXABI0 has no semver contract, so an unvetted
@@ -215,6 +343,240 @@ func emitGoModFragment(puregoVersion string) string {
 		"// ffi-eject linkname mode requires stock purego, pinned exactly.\n"+
 			"// A bump must be accompanied by re-running the ejected ABI-guard test.\n"+
 			"require github.com/ebitengine/purego %s\n", puregoVersion)
+}
+
+func emitInlineGoModFragment() string {
+	return "// ffi-eject inline mode vendors the syscall trampoline and dlfcn loader.\n" +
+		"// It requires no github.com/ebitengine/purego module dependency.\n"
+}
+
+func emitInlineReadme(puregoVersion string) string {
+	return fmt.Sprintf(`# ffi-eject inline mode
+
+This package was ejected in inline mode from purego %s. It vendors purego's
+syscallX trampoline and dlfcn loader stubs with a caller-provided symbol prefix,
+so the package has no github.com/ebitengine/purego dependency and can coexist in
+one binary with stock purego.
+
+The inline coexistence gate is proven on darwin/amd64 and darwin/arm64. Linux,
+FreeBSD, and NetBSD dynamic-import files are emitted with build tags for future
+validation, but they are not claimed supported until a coexistence test links and
+runs there.
+`, puregoVersion)
+}
+
+func emitDispatchInline(pkg string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `// Code generated by ffi-eject; DO NOT EDIT.
+// dispatch_inline.go binds the ffi funnel to this package's vendored syscallX
+// trampoline. It has no third-party //go:linkname into purego.
+
+//go:build ((amd64 || arm64) && (darwin || freebsd || linux || netbsd)) || (windows && arm64)
+
+package %s
+
+import (
+	"sync"
+	"unsafe"
+)
+
+type syscallArgs struct {
+	fn, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15                uintptr
+	a16, a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31, a32 uintptr
+	f1, f2, f3, f4, f5, f6, f7, f8                                                      uintptr
+	arm64_r8                                                                            uintptr
+}
+
+//go:linkname runtime_cgocall runtime.cgocall
+func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
+
+// syscallXABI0 is the address of the vendored package-local syscallX trampoline.
+// vendor_sys_*.s defines it with DATA ·syscallXABI0(SB), so no purego linkname is
+// involved.
+var syscallXABI0 uintptr
+
+var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
+
+func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
+	s := argsPool.Get().(*syscallArgs)
+	*s = syscallArgs{
+		fn: fn,
+		a1: ints[0], a2: ints[1], a3: ints[2], a4: ints[3],
+		a5: ints[4], a6: ints[5], a7: ints[6], a8: ints[7],
+		a9: ints[8], a10: ints[9], a11: ints[10], a12: ints[11],
+		a13: ints[12], a14: ints[13], a15: ints[14], a16: ints[15],
+		a17: ints[16], a18: ints[17], a19: ints[18], a20: ints[19],
+		a21: ints[20], a22: ints[21], a23: ints[22], a24: ints[23],
+		a25: ints[24], a26: ints[25], a27: ints[26], a28: ints[27],
+		a29: ints[28], a30: ints[29], a31: ints[30], a32: ints[31],
+		f1: floats[0], f2: floats[1], f3: floats[2], f4: floats[3],
+		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
+		arm64_r8: 0,
+	}
+	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
+	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
+	argsPool.Put(s)
+	return
+}
+`, pkg)
+	return b.String()
+}
+
+func emitVendorLoaderUnix(pkg, prefix string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `// Code generated by ffi-eject; DO NOT EDIT.
+
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
+
+package %s
+
+import "unsafe"
+
+//go:linkname %sdlopen %sdlopen
+var %sdlopen uint8
+var dlopenABI0 = uintptr(unsafe.Pointer(&%sdlopen))
+
+//go:linkname %sdlsym %sdlsym
+var %sdlsym uint8
+var dlsymABI0 = uintptr(unsafe.Pointer(&%sdlsym))
+
+//go:linkname %sdlclose %sdlclose
+var %sdlclose uint8
+var dlcloseABI0 = uintptr(unsafe.Pointer(&%sdlclose))
+
+func Open(path string) (uintptr, error) {
+	b := append([]byte(path), 0)
+	var args [MaxArgs]uintptr
+	args[0] = uintptr(unsafe.Pointer(&b[0]))
+	args[1] = rtldNow | rtldGlobal
+	r1, _, _ := Call(dlopenABI0, 2, &args, 0)
+	runtimeKeepAlive(b)
+	if r1 == 0 {
+		return 0, errDlopen(path)
+	}
+	return r1, nil
+}
+
+func Sym(handle uintptr, name string) (uintptr, error) {
+	b := append([]byte(name), 0)
+	var args [MaxArgs]uintptr
+	args[0] = handle
+	args[1] = uintptr(unsafe.Pointer(&b[0]))
+	r1, _, _ := Call(dlsymABI0, 2, &args, 0)
+	runtimeKeepAlive(b)
+	if r1 == 0 {
+		return 0, errDlsym(name)
+	}
+	return r1, nil
+}
+
+func Close(handle uintptr) error {
+	var args [MaxArgs]uintptr
+	args[0] = handle
+	Call(dlcloseABI0, 1, &args, 0)
+	return nil
+}
+`, pkg, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix, prefix)
+	return b.String()
+}
+
+func emitVendorLoaderError(pkg string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `// Code generated by ffi-eject; DO NOT EDIT.
+
+//go:build darwin || freebsd || linux || netbsd
+
+package %s
+
+import (
+	"errors"
+	"runtime"
+)
+
+func runtimeKeepAlive(b []byte) { runtime.KeepAlive(b) }
+
+func errDlopen(path string) error { return errors.New("ffi: dlopen failed: " + path) }
+func errDlsym(name string) error  { return errors.New("ffi: symbol not found: " + name) }
+`, pkg)
+	return b.String()
+}
+
+func emitDlfcnDarwin(pkg string) string {
+	return fmt.Sprintf(`//go:build darwin
+
+package %s
+
+const (
+	rtldNow    = 0x2
+	rtldGlobal = 0x8
+)
+
+//go:cgo_import_dynamic purego_dlopen dlopen "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic purego_dlsym dlsym "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic purego_dlerror dlerror "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic purego_dlclose dlclose "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic purego_error __error "/usr/lib/libSystem.B.dylib"
+`, pkg)
+}
+
+func emitDlfcnLinux(pkg string) string {
+	return fmt.Sprintf(`//go:build linux
+
+package %s
+
+const (
+	rtldNow    = 0x00002
+	rtldGlobal = 0x00100
+)
+
+//go:cgo_import_dynamic purego_dlopen dlopen "libdl.so.2"
+//go:cgo_import_dynamic purego_dlsym dlsym "libdl.so.2"
+//go:cgo_import_dynamic purego_dlerror dlerror "libdl.so.2"
+//go:cgo_import_dynamic purego_dlclose dlclose "libdl.so.2"
+`, pkg)
+}
+
+func emitDlfcnFreeBSD(pkg string) string {
+	return fmt.Sprintf(`//go:build freebsd
+
+package %s
+
+const (
+	rtldNow    = 0x00000002
+	rtldGlobal = 0x00000100
+)
+
+//go:cgo_import_dynamic purego_dlopen dlopen "libc.so.7"
+//go:cgo_import_dynamic purego_dlsym dlsym "libc.so.7"
+//go:cgo_import_dynamic purego_dlerror dlerror "libc.so.7"
+//go:cgo_import_dynamic purego_dlclose dlclose "libc.so.7"
+`, pkg)
+}
+
+func emitDlfcnNetBSD(pkg string) string {
+	return fmt.Sprintf(`//go:build netbsd
+
+package %s
+
+const (
+	rtldNow    = 0x00000002
+	rtldGlobal = 0x00000100
+)
+
+//go:cgo_import_dynamic purego_dlopen dlopen "libc.so"
+//go:cgo_import_dynamic purego_dlsym dlsym "libc.so"
+//go:cgo_import_dynamic purego_dlerror dlerror "libc.so"
+//go:cgo_import_dynamic purego_dlclose dlclose "libc.so"
+`, pkg)
+}
+
+func emitVendorCgo(pkg string) string {
+	return fmt.Sprintf(`//go:build cgo && (darwin || freebsd || linux || netbsd)
+
+package %s
+
+import _ "runtime/cgo"
+`, pkg)
 }
 
 // emitABIGuard returns the ABI-guard test written into the consumer's package. It
