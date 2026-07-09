@@ -84,6 +84,8 @@ func Call4(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
 }
 
 // Call5 calls fn with 5 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call5(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -96,6 +98,8 @@ func Call5(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintpt
 }
 
 // Call6 calls fn with 6 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call6(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -109,6 +113,8 @@ func Call6(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintpt
 }
 
 // Call7 calls fn with 7 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call7(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -123,6 +129,8 @@ func Call7(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintpt
 }
 
 // Call8 calls fn with 8 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call8(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -138,6 +146,8 @@ func Call8(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintpt
 }
 
 // Call9 calls fn with 9 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call9(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -154,6 +164,8 @@ func Call9(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintpt
 }
 
 // Call10 calls fn with 10 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call10(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -171,6 +183,8 @@ func Call10(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintp
 }
 
 // Call11 calls fn with 11 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call11(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -189,6 +203,8 @@ func Call11(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintp
 }
 
 // Call12 calls fn with 12 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call12(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -208,6 +224,8 @@ func Call12(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintp
 }
 
 // Call13 calls fn with 13 integer argument word(s) and returns the integer result.
+//
+//go:uintptrescapes
 func Call13(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) uintptr {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -288,6 +306,8 @@ func Call4Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call5Float32x1 calls fn with 5 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call5Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -301,6 +321,8 @@ func Call5Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call6Float32x1 calls fn with 6 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call6Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -315,6 +337,8 @@ func Call6Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call7Float32x1 calls fn with 7 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call7Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -330,6 +354,8 @@ func Call7Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call8Float32x1 calls fn with 8 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call8Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -346,6 +372,8 @@ func Call8Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call9Float32x1 calls fn with 9 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call9Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -363,6 +391,8 @@ func Call9Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call10Float32x1 calls fn with 10 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call10Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -381,6 +411,8 @@ func Call10Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call11Float32x1 calls fn with 11 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call11Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -400,6 +432,8 @@ func Call11Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call12Float32x1 calls fn with 12 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call12Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -420,6 +454,8 @@ func Call12Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call13Float32x1 calls fn with 13 integer argument word(s) and 1 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call13Float32x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -501,6 +537,8 @@ func Call4Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call5Float64x1 calls fn with 5 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call5Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -514,6 +552,8 @@ func Call5Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call6Float64x1 calls fn with 6 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call6Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -528,6 +568,8 @@ func Call6Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call7Float64x1 calls fn with 7 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call7Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -543,6 +585,8 @@ func Call7Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call8Float64x1 calls fn with 8 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call8Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -559,6 +603,8 @@ func Call8Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call9Float64x1 calls fn with 9 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call9Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -576,6 +622,8 @@ func Call9Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call10Float64x1 calls fn with 10 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call10Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -594,6 +642,8 @@ func Call10Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call11Float64x1 calls fn with 11 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call11Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -613,6 +663,8 @@ func Call11Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call12Float64x1 calls fn with 12 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call12Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -633,6 +685,8 @@ func Call12Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call13Float64x1 calls fn with 13 integer argument word(s) and 1 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call13Float64x1(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -719,6 +773,8 @@ func Call4Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call5Float32x2 calls fn with 5 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call5Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -733,6 +789,8 @@ func Call5Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call6Float32x2 calls fn with 6 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call6Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -748,6 +806,8 @@ func Call6Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call7Float32x2 calls fn with 7 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call7Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -764,6 +824,8 @@ func Call7Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call8Float32x2 calls fn with 8 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call8Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -781,6 +843,8 @@ func Call8Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call9Float32x2 calls fn with 9 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call9Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -799,6 +863,8 @@ func Call9Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call10Float32x2 calls fn with 10 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call10Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -818,6 +884,8 @@ func Call10Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call11Float32x2 calls fn with 11 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call11Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -838,6 +906,8 @@ func Call11Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call12Float32x2 calls fn with 12 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call12Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -859,6 +929,8 @@ func Call12Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call13Float32x2 calls fn with 13 integer argument word(s) and 2 trailing C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call13Float32x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float32, f2 float32) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -946,6 +1018,8 @@ func Call4Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call5Float64x2 calls fn with 5 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call5Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -960,6 +1034,8 @@ func Call5Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call6Float64x2 calls fn with 6 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call6Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -975,6 +1051,8 @@ func Call6Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call7Float64x2 calls fn with 7 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call7Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -991,6 +1069,8 @@ func Call7Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call8Float64x2 calls fn with 8 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call8Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1008,6 +1088,8 @@ func Call8Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call9Float64x2 calls fn with 9 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call9Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1026,6 +1108,8 @@ func Call9Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, 
 }
 
 // Call10Float64x2 calls fn with 10 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call10Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1045,6 +1129,8 @@ func Call10Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call11Float64x2 calls fn with 11 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call11Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1065,6 +1151,8 @@ func Call11Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call12Float64x2 calls fn with 12 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call12Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1086,6 +1174,8 @@ func Call12Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr,
 }
 
 // Call13Float64x2 calls fn with 13 integer argument word(s) and 2 trailing C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call13Float64x2(fn uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr, f1 float64, f2 float64) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1158,6 +1248,8 @@ func Call4InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call5InterleavedFloat32x1 calls fn with 5 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call5InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1171,6 +1263,8 @@ func Call5InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call6InterleavedFloat32x1 calls fn with 6 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call6InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1185,6 +1279,8 @@ func Call6InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call7InterleavedFloat32x1 calls fn with 7 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call7InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1200,6 +1296,8 @@ func Call7InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call8InterleavedFloat32x1 calls fn with 8 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call8InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1216,6 +1314,8 @@ func Call8InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call9InterleavedFloat32x1 calls fn with 9 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call9InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1233,6 +1333,8 @@ func Call9InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a
 }
 
 // Call10InterleavedFloat32x1 calls fn with 10 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call10InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1251,6 +1353,8 @@ func Call10InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, 
 }
 
 // Call11InterleavedFloat32x1 calls fn with 11 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call11InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1270,6 +1374,8 @@ func Call11InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, 
 }
 
 // Call12InterleavedFloat32x1 calls fn with 12 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call12InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1290,6 +1396,8 @@ func Call12InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, 
 }
 
 // Call13InterleavedFloat32x1 calls fn with 13 integer argument word(s) and 1 interleaved C float(s) and returns the float result.
+//
+//go:uintptrescapes
 func Call13InterleavedFloat32x1(fn uintptr, a1 uintptr, f1 float32, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) float32 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1361,6 +1469,8 @@ func Call4InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call5InterleavedFloat64x1 calls fn with 5 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call5InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1374,6 +1484,8 @@ func Call5InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call6InterleavedFloat64x1 calls fn with 6 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call6InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1388,6 +1500,8 @@ func Call6InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call7InterleavedFloat64x1 calls fn with 7 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call7InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1403,6 +1517,8 @@ func Call7InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call8InterleavedFloat64x1 calls fn with 8 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call8InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1419,6 +1535,8 @@ func Call8InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call9InterleavedFloat64x1 calls fn with 9 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call9InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1436,6 +1554,8 @@ func Call9InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a
 }
 
 // Call10InterleavedFloat64x1 calls fn with 10 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call10InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1454,6 +1574,8 @@ func Call10InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, 
 }
 
 // Call11InterleavedFloat64x1 calls fn with 11 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call11InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1473,6 +1595,8 @@ func Call11InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, 
 }
 
 // Call12InterleavedFloat64x1 calls fn with 12 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call12InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
@@ -1493,6 +1617,8 @@ func Call12InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, 
 }
 
 // Call13InterleavedFloat64x1 calls fn with 13 integer argument word(s) and 1 interleaved C double(s) and returns the double result.
+//
+//go:uintptrescapes
 func Call13InterleavedFloat64x1(fn uintptr, a1 uintptr, f1 float64, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, a11 uintptr, a12 uintptr, a13 uintptr) float64 {
 	var args [ffi.MaxArgs]uintptr
 	args[0] = a1
