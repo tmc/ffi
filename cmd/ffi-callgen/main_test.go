@@ -88,6 +88,53 @@ func TestBuildMaskAndArgs(t *testing.T) {
 	}
 }
 
+// TestResultKind checks the resultKind field: the default keeps float-bearing
+// patterns float-returning, and resultKind "int" makes a float-argument wrapper
+// return an integer (handle) — float scalar in, handle out — the mlx-array shape.
+func TestResultKind(t *testing.T) {
+	// Default: a trailing-float pattern returns its native float.
+	def := build(pattern{Name: "F", NumFloats: 1, FloatBits: 32, Layout: "trailing"}, 4)
+	if !def.FloatRet || def.Result != "float32" {
+		t.Errorf("default float pattern = {floatRet:%v result:%s}, want {true float32}", def.FloatRet, def.Result)
+	}
+	// resultKind "int" on the same shape: float arg still encoded, integer result.
+	h := build(pattern{Name: "H", NumFloats: 1, FloatBits: 32, Layout: "trailing", ResultKind: "int"}, 4)
+	if h.FloatRet || h.Result != "uintptr" {
+		t.Errorf("handle pattern = {floatRet:%v result:%s}, want {false uintptr}", h.FloatRet, h.Result)
+	}
+	// The float argument is still present and masked (position 4 for 4 ints + 1 float).
+	if h.Mask != 0b10000 || h.N != 5 || !h.Params[4].Float {
+		t.Errorf("handle shape = {mask:%#b N:%d floatParam:%v}, want {0b10000 5 true}", h.Mask, h.N, h.Params[4].Float)
+	}
+	// Emitted body must call Call (integer result) and return uintptr(r1), not CallFloat.
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, output{Package: "ffi", Wrappers: []wrapper{h}}); err != nil {
+		t.Fatal(err)
+	}
+	src, err := format.Source(buf.Bytes())
+	if err != nil {
+		t.Fatalf("format: %v\n%s", err, buf.String())
+	}
+	text := string(src)
+	if strings.Contains(text, "CallFloat(") {
+		t.Errorf("handle wrapper calls CallFloat, want integer-result Call:\n%s", text)
+	}
+	if !strings.Contains(text, "r1, _, _ := Call(fn, 5, &args, 0b10000)") {
+		t.Errorf("handle wrapper does not call the integer-result Call:\n%s", text)
+	}
+	if !strings.Contains(text, "math.Float32bits(f1)") {
+		t.Errorf("handle wrapper does not encode the float argument:\n%s", text)
+	}
+	if !strings.Contains(text, "return uintptr(r1)") {
+		t.Errorf("handle wrapper does not return the integer handle:\n%s", text)
+	}
+	// "void" discards the result.
+	v := build(pattern{Name: "V", ResultKind: "void"}, 2)
+	if v.Result != "" {
+		t.Errorf("void pattern result = %q, want empty", v.Result)
+	}
+}
+
 // TestValidateRejects covers the guardrails that stop an unrepresentable shape from
 // generating a miscalling wrapper.
 func TestValidateRejects(t *testing.T) {
@@ -112,6 +159,12 @@ func TestValidateRejects(t *testing.T) {
 		{"total over MaxArgs", config{MaxIntArgs: 32, Patterns: []pattern{
 			{Name: "X", MinInts: 32, MaxInts: 32, NumFloats: 2, FloatBits: 64, Layout: "trailing"},
 		}}, "exceeds ffi.MaxArgs"},
+		{"unknown resultKind", config{MaxIntArgs: 4, Patterns: []pattern{
+			{Name: "X", MinInts: 0, MaxInts: -1, ResultKind: "handle"},
+		}}, "unknown resultKind"},
+		{"float result needs a float arg", config{MaxIntArgs: 4, Patterns: []pattern{
+			{Name: "X", MinInts: 0, MaxInts: -1, ResultKind: "float"},
+		}}, "resultKind float needs a float argument"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

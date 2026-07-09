@@ -1,17 +1,17 @@
 // Ffi-callgen generates the calls package: exported, well-typed wrappers over
 // github.com/tmc/ffi's Call and CallFloat, one per fixed argument shape. A wrapper
-// adds no allocation over Call's single per-call allocation. A caller who knows a C function's shape at compile time (say "two ints
-// then one C float returning a C float") calls the matching wrapper —
-// [calls.Call2Float32x1] — and never touches a [ffi.MaxArgs] array, a
-// math.Float32bits, or a float-position mask.
+// adds no allocation over Call's single per-call allocation. A caller who knows a
+// C function's shape at compile time (say "two ints then one C float returning a C
+// float") calls the matching wrapper — [calls.Call2Float32x1] — and never touches a
+// [ffi.MaxArgs] array, a math.Float32bits, or a float-position mask.
 //
 // The output file (calls.go by default) is driven by a declarative config: each
 // [pattern] entry names one family of wrappers and describes its integer-argument
-// range, float-argument count and width, and layout. Built in, [defaultConfig]
-// covers ordinary math and libc calls; pass -config to supply your own pattern set
-// as JSON instead. To add a shape, add a pattern and re-run. The design is ported
-// from ebitengine/purego's genfastfunc.go, retargeted from purego's internal
-// RegisterFunc fast path onto ffi's public Call/CallFloat.
+// range, float-argument count and width, layout, and result kind. Built in,
+// [defaultConfig] covers ordinary math and libc calls; pass -config to supply your
+// own pattern set as JSON instead. To add a shape, add a pattern and re-run. The
+// design is ported from ebitengine/purego's genfastfunc.go, retargeted from purego's
+// internal RegisterFunc fast path onto ffi's public Call/CallFloat.
 //
 //	ffi-callgen                        # defaultConfig -> calls.go
 //	ffi-callgen -config patterns.json  # custom pattern set
@@ -32,12 +32,22 @@
 // total words) before any code is emitted, so an unrepresentable shape is a clear
 // error rather than a miscalling wrapper.
 //
+// A pattern's optional "resultKind" chooses the wrapper's return: "float" (the
+// default for a float-bearing pattern) reads a native float from the FP result
+// register; "int" reads an integer word from r1; "void" discards the result. Use
+// "int" for a float-argument function that returns an integer or handle — e.g. an
+// array constructor taking a float scalar and returning an opaque array handle: the
+// float is still encoded into the argument words, but the wrapper returns uintptr.
+//
 // Wrapper names read <Call><ints>[<Layout>Float<bits>x<count>]:
 //
 //	Call2                two integer words, integer result
 //	Call2Float32x1       two ints then one trailing C float (float32), float result
 //	Call1Float64x2       one int then two trailing C doubles (float64)
 //	Call2InterleavedFloat32x1  one C float between integer words
+//
+// The name describes the argument shape; the return type is in the signature, so a
+// resultKind "int" wrapper keeps the same name and returns uintptr.
 //
 // Each wrapper adds no allocation of its own: it fills a stack [ffi.MaxArgs]uintptr,
 // encodes float bits inline, and calls Call (integer or void result) or CallFloat
@@ -75,12 +85,13 @@ type config struct {
 // pattern is one family of wrappers sharing a float shape, expanded across its
 // integer-argument range.
 type pattern struct {
-	Name      string `json:"name"`      // "IntOnly", "TrailingFloat32x1", "InterleavedFloat32x1"
-	MinInts   int    `json:"minInts"`   // smallest integer-argument count (0 = from zero)
-	MaxInts   int    `json:"maxInts"`   // largest integer-argument count (-1 = config.MaxIntArgs)
-	NumFloats int    `json:"numFloats"` // float-argument count (0 = integer-only family)
-	FloatBits int    `json:"floatBits"` // 32 or 64 (0 for integer-only)
-	Layout    string `json:"layout"`    // "trailing", "interleaved" ("" for integer-only)
+	Name       string `json:"name"`       // "IntOnly", "TrailingFloat32x1", "InterleavedFloat32x1"
+	MinInts    int    `json:"minInts"`    // smallest integer-argument count (0 = from zero)
+	MaxInts    int    `json:"maxInts"`    // largest integer-argument count (-1 = config.MaxIntArgs)
+	NumFloats  int    `json:"numFloats"`  // float-argument count (0 = integer-only family)
+	FloatBits  int    `json:"floatBits"`  // 32 or 64 (0 for integer-only)
+	Layout     string `json:"layout"`     // "trailing", "interleaved" ("" for integer-only)
+	ResultKind string `json:"resultKind"` // "float" (default when NumFloats>0), "int" (integer/handle result), or "void"
 }
 
 // defaultConfig is ported from purego's genfastfunc defaultConfig: the shapes that
@@ -183,6 +194,14 @@ func validate(cfg config) error {
 	for _, p := range cfg.Patterns {
 		if p.Name == "" {
 			return fmt.Errorf("pattern with no name")
+		}
+		switch p.ResultKind {
+		case "", "int", "float", "void":
+		default:
+			return fmt.Errorf("%s: unknown resultKind %q (want int, float, or void)", p.Name, p.ResultKind)
+		}
+		if p.ResultKind == "float" && p.NumFloats == 0 {
+			return fmt.Errorf("%s: resultKind float needs a float argument (numFloats > 0)", p.Name)
 		}
 		if p.MinInts < 0 || p.MaxInts < p.MinInts {
 			return fmt.Errorf("%s: invalid integer range [%d, %d]", p.Name, p.MinInts, p.MaxInts)
@@ -312,14 +331,33 @@ func build(p pattern, ni int) wrapper {
 		N:      len(params),
 		Mask:   mask,
 	}
-	if p.NumFloats > 0 {
+	switch resultKind(p) {
+	case "float":
 		w.Result = ftype
 		w.FloatRet = true
-	} else {
+	case "int":
 		w.Result = "uintptr"
+	case "void":
+		w.Result = ""
 	}
 	w.Doc = docLine(w, p, ni)
 	return w
+}
+
+// resultKind returns the wrapper result type for a pattern: the explicit
+// ResultKind if set, else the back-compatible default — "float" for a
+// float-bearing pattern, "int" otherwise. A float-argument pattern with
+// resultKind "int" encodes the float bits into the argument words but reads an
+// integer (handle) result from r1, the shape mlx-style array constructors need
+// (float scalar in, array-handle out).
+func resultKind(p pattern) string {
+	if p.ResultKind != "" {
+		return p.ResultKind
+	}
+	if p.NumFloats > 0 {
+		return "float"
+	}
+	return "int"
 }
 
 // wrapperSuffix builds the name suffix after "Call": the integer count, then the
@@ -338,19 +376,28 @@ func wrapperSuffix(p pattern, ni int) string {
 
 func docLine(w wrapper, p pattern, ni int) string {
 	ints := fmt.Sprintf("%d integer argument word(s)", ni)
-	if p.NumFloats == 0 {
-		return fmt.Sprintf("%s calls fn with %s and returns the integer result.", w.Name, ints)
-	}
 	ctype := "float"
 	if p.FloatBits == 64 {
 		ctype = "double"
+	}
+	// result describes the return: void, an integer/handle, or a native float
+	// (named by its C type — float or double — to match the argument wording).
+	result := "returns the integer result"
+	switch {
+	case w.Result == "":
+		result = "discards the result"
+	case w.FloatRet:
+		result = fmt.Sprintf("returns the %s result", ctype)
+	}
+	if p.NumFloats == 0 {
+		return fmt.Sprintf("%s calls fn with %s and %s.", w.Name, ints, result)
 	}
 	where := "trailing"
 	if p.Layout == "interleaved" {
 		where = "interleaved"
 	}
-	return fmt.Sprintf("%s calls fn with %s and %d %s C %s(s) and returns the %s result.",
-		w.Name, ints, p.NumFloats, where, ctype, ctype)
+	return fmt.Sprintf("%s calls fn with %s and %d %s C %s(s) and %s.",
+		w.Name, ints, p.NumFloats, where, ctype, result)
 }
 
 var funcs = template.FuncMap{
