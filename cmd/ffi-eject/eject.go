@@ -375,10 +375,7 @@ func emitDispatchInline(pkg string) string {
 
 package %s
 
-import (
-	"sync"
-	"unsafe"
-)
+import "unsafe"
 
 type syscallArgs struct {
 	fn, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15                uintptr
@@ -387,6 +384,13 @@ type syscallArgs struct {
 	arm64_r8                                                                            uintptr
 }
 
+// runtime_cgocall is deliberately NOT marked //go:noescape. Its arg must escape to
+// the heap: the trampoline writes results back into the pointed-to struct, and on a
+// Go->C->Go path a nested callback can grow the goroutine stack mid-call, relocating
+// any stack-resident struct — so the trampoline would write to the stale address and
+// the post-cgocall read would return garbage. A heap address is stable across stack
+// growth. This costs one allocation per call, the price of reentrancy safety.
+//
 //go:linkname runtime_cgocall runtime.cgocall
 func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
 
@@ -395,11 +399,15 @@ func runtime_cgocall(fn uintptr, arg unsafe.Pointer) int32
 // involved.
 var syscallXABI0 uintptr
 
-var argsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
-
+// dispatch fills a per-call shadow struct with the integer and floating-point
+// register files, invokes the vendored trampoline, and returns the first two integer
+// result registers, the errno slot, and the first floating-point result register. The
+// struct is a per-call local, not pooled: the trampoline writes results back into it,
+// so a shared pooled struct would be recycled by a nested reentrant call while the
+// outer call still needs it. A per-call local is reentrancy-safe by construction and
+// escapes to the heap so its address survives a goroutine stack move.
 func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
-	s := argsPool.Get().(*syscallArgs)
-	*s = syscallArgs{
+	s := syscallArgs{
 		fn: fn,
 		a1: ints[0], a2: ints[1], a3: ints[2], a4: ints[3],
 		a5: ints[4], a6: ints[5], a7: ints[6], a8: ints[7],
@@ -413,9 +421,8 @@ func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r
 		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
 		arm64_r8: 0,
 	}
-	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
+	runtime_cgocall(syscallXABI0, unsafe.Pointer(&s))
 	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
-	argsPool.Put(s)
 	return
 }
 `, pkg)
