@@ -118,7 +118,13 @@ func main() {
 	out := flag.String("o", "calls.go", "output file")
 	pkg := flag.String("pkg", "calls", "package name for generated wrappers")
 	ffiImport := flag.String("ffi-import", "github.com/tmc/ffi", "ffi import path; empty means use the current package")
+	target := flag.String("target", "ffi", "call backend: \"ffi\" (the ffi funnel) or \"purego\" (stock purego syscall entry points, no ffi dependency)")
+	puregoImport := flag.String("purego-import", "github.com/ebitengine/purego", "purego import path for -target purego")
 	flag.Parse()
+
+	if *target != "ffi" && *target != "purego" {
+		log.Fatalf("unknown -target %q (want ffi or purego)", *target)
+	}
 
 	cfg := defaultConfig
 	if *configPath != "" {
@@ -139,15 +145,26 @@ func main() {
 
 	var buf bytes.Buffer
 	data := output{
-		Package:   *pkg,
-		FFIImport: *ffiImport,
+		Package:      *pkg,
+		FFIImport:    *ffiImport,
+		Target:       *target,
+		PuregoImport: *puregoImport,
 	}
 	data.Wrappers = expand(cfg)
 	if err := checkMasks(data.Wrappers); err != nil {
 		log.Fatal(err)
 	}
+	if *target == "purego" {
+		if err := checkPuregoShapes(data.Wrappers); err != nil {
+			log.Fatal(err)
+		}
+	}
 	data.NeedMath = needMath(data.Wrappers)
-	if err := tmpl.Execute(&buf, data); err != nil {
+	activeTmpl := tmpl
+	if *target == "purego" {
+		activeTmpl = puregoTmpl
+	}
+	if err := activeTmpl.Execute(&buf, data); err != nil {
 		log.Fatalf("template: %v", err)
 	}
 	src, err := format.Source(buf.Bytes())
@@ -261,14 +278,28 @@ type wrapper struct {
 }
 
 type output struct {
-	Package   string
-	FFIImport string
-	NeedMath  bool
-	Wrappers  []wrapper
+	Package      string
+	FFIImport    string
+	Target       string // "ffi" or "purego"
+	PuregoImport string // import path when Target is "purego"
+	NeedMath     bool
+	Wrappers     []wrapper
 }
 
 func (o output) HasImports() bool {
+	if o.Target == "purego" {
+		return o.NeedMath || o.PuregoImport != ""
+	}
 	return o.NeedMath || o.FFIImport != ""
+}
+
+// PuregoQual is the package qualifier for purego calls: "purego." when the wrappers
+// import purego, or "" when they live in the purego package itself.
+func (o output) PuregoQual() string {
+	if o.PuregoImport == "" {
+		return ""
+	}
+	return "purego."
 }
 
 func needMath(wrappers []wrapper) bool {
@@ -390,6 +421,46 @@ func checkMasks(ws []wrapper) error {
 	return nil
 }
 
+// checkPuregoShapes rejects wrapper shapes stock purego's syscall entry points
+// cannot express, so -target purego fails at generation rather than emitting a call
+// to a nonexistent function. Purego offers SyscallN for the integer-only shape and
+// Syscall<N>Float32x1 / Syscall<N>Float64x1 for a single trailing float; it has no
+// interleaved-float and no multi-float entry point.
+func checkPuregoShapes(ws []wrapper) error {
+	for _, w := range ws {
+		if w.FloatRet {
+			return fmt.Errorf("%s: -target purego cannot return a float; the purego "+
+				"Syscall<N>Float<W>x1 family returns the integer result register only "+
+				"(use resultKind int for a float-argument, handle-result wrapper)", w.Name)
+		}
+		floats := 0
+		trailing := true
+		for i, a := range w.Params {
+			if a.Float {
+				floats++
+				if i != len(w.Params)-1 {
+					trailing = false
+				}
+			}
+		}
+		switch {
+		case floats == 0:
+			// SyscallN handles the integer-only shape.
+		case floats == 1 && trailing:
+			// Syscall<N>Float32x1 / Syscall<N>Float64x1 handle one trailing float.
+		default:
+			return fmt.Errorf("%s: -target purego cannot express this shape "+
+				"(purego has SyscallN and Syscall<N>Float32x1/Float64x1 only: "+
+				"integer-only or exactly one trailing float; got %d floats%s)",
+				w.Name, floats, map[bool]string{false: ", not all trailing", true: ""}[trailing])
+		}
+		if w.N > 15 && floats == 1 {
+			return fmt.Errorf("%s: -target purego supports at most 15 integer words before a trailing float", w.Name)
+		}
+	}
+	return nil
+}
+
 // wrapperSuffix builds the name suffix after "Call": the integer count, then the
 // float shape for float-bearing patterns.
 func wrapperSuffix(p pattern, ni int) string {
@@ -444,6 +515,38 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("0b%b", m)
 	},
+	"pgcall": pgcall,
+}
+
+// pgcall renders the stock-purego call expression for a wrapper: the SyscallN family
+// for the integer-only shape, and the Syscall<N>Float32x1 / Syscall<N>Float64x1
+// family for a single trailing float. qual is the package qualifier ("purego." or
+// "" for the local package). checkPuregoShapes has already rejected any shape this
+// cannot express, so pgcall need not re-validate.
+func pgcall(qual string, w wrapper) string {
+	ints := 0
+	var floatArg *arg
+	for i := range w.Params {
+		if w.Params[i].Float {
+			floatArg = &w.Params[i]
+		} else {
+			ints++
+		}
+	}
+	args := "fn"
+	for _, p := range w.Params {
+		if !p.Float {
+			args += ", " + p.Name
+		}
+	}
+	if floatArg == nil {
+		return fmt.Sprintf("%sSyscallN(%s)", qual, args)
+	}
+	width := 32
+	if floatArg.Type == "float64" {
+		width = 64
+	}
+	return fmt.Sprintf("%sSyscall%dFloat%dx1(%s, %s)", qual, ints, width, args, floatArg.Name)
 }
 
 // encode is the argument-assignment line for one parameter: a float is stored as
@@ -514,6 +617,61 @@ func {{.Name}}(fn uintptr{{range .Params}}, {{.Name}} {{.Type}}{{end}}){{if .Res
 	return {{.Result}}(r1)
 {{- else}}
 	{{ffi $.FFIImport "Call"}}(fn, {{.N}}, &args, {{hexmask .Mask}})
+{{- end}}
+}
+{{end}}`))
+
+// puregoTmpl emits wrappers over stock purego's syscall entry points directly, with
+// no ffi dependency. Each wrapper calls purego.SyscallN or a
+// Syscall<N>Float<W>x1 variant and returns the integer result register; float
+// arguments are passed as real floats and packed by purego. checkPuregoShapes has
+// already rejected shapes purego cannot express (interleaved or multi-float,
+// float-returning).
+var puregoTmpl = template.Must(template.New("purego").Funcs(funcs).Parse(`// Code generated by ffi-callgen; DO NOT EDIT.
+
+// Package {{.Package}} provides exported, well-typed wrappers over stock
+// github.com/ebitengine/purego's syscall entry points, one per fixed C argument
+// shape. Unlike the ffi-funnel target, these call purego.SyscallN and the
+// purego.Syscall<N>Float<W>x1 family directly, so the package depends only on
+// unmodified upstream purego and is go-gettable without github.com/tmc/ffi.
+//
+// Names read Call<ints>[Float<bits>x1]: Call2 is two integer words; Call2Float32x1
+// is two ints then one trailing C float. Integer words are uintptr — convert any
+// integer or pointer argument to uintptr at the call site. Each wrapper returns the
+// integer result register (uintptr); a float-argument wrapper returns the C
+// function's integer/handle result, not a float.
+//
+// Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr
+// in a call argument is kept alive and unmoved for the call. Note purego.SyscallN is
+// variadic, so the integer-only wrappers allocate a slice for the argument list; the
+// trailing-float variants are fixed-arity and do not.
+//
+// The integer-only wrappers call purego.SyscallN, which is available in released
+// purego. The trailing-float wrappers call the purego.Syscall<N>Float32x1 /
+// Syscall<N>Float64x1 family, which requires a purego version that exports those
+// entry points; generate only integer patterns to target released purego.
+//
+// This file is generated by cmd/ffi-callgen; edit the pattern config there and
+// re-run go generate, do not edit here.
+package {{.Package}}
+
+{{- if .HasImports}}
+import (
+{{- if .PuregoImport}}
+	"{{.PuregoImport}}"
+{{- end}}
+)
+{{end}}
+{{range .Wrappers}}
+// {{.Doc}}
+//
+//go:uintptrescapes
+func {{.Name}}(fn uintptr{{range .Params}}, {{.Name}} {{.Type}}{{end}}){{if .Result}} {{.Result}}{{end}} {
+{{- if .Result}}
+	r1, _, _ := {{pgcall $.PuregoQual .}}
+	return {{.Result}}(r1)
+{{- else}}
+	{{pgcall $.PuregoQual .}}
 {{- end}}
 }
 {{end}}`))

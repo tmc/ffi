@@ -170,6 +170,67 @@ func TestCheckMasks(t *testing.T) {
 	}
 }
 
+// TestPuregoTarget checks the -target purego backend: integer and trailing-float
+// shapes emit calls to purego's SyscallN / Syscall<N>Float<W>x1 entry points with no
+// ffi dependency, and shapes purego cannot express are rejected before emission.
+func TestPuregoTarget(t *testing.T) {
+	render := func(t *testing.T, ws []wrapper) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := puregoTmpl.Execute(&buf, output{
+			Package:      "pgcalls",
+			Target:       "purego",
+			PuregoImport: "github.com/ebitengine/purego",
+			Wrappers:     ws,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		src, err := format.Source(buf.Bytes())
+		if err != nil {
+			t.Fatalf("format: %v\n%s", err, buf.String())
+		}
+		return string(src)
+	}
+
+	// Integer-only: SyscallN, no ffi import, no args array.
+	intWrap := build(pattern{Name: "IntOnly", ResultKind: "int"}, 2)
+	text := render(t, []wrapper{intWrap})
+	if strings.Contains(text, "\"github.com/tmc/ffi\"") {
+		t.Errorf("purego output imports ffi:\n%s", text)
+	}
+	if !strings.Contains(text, "purego.SyscallN(fn, a1, a2)") {
+		t.Errorf("integer wrapper does not call purego.SyscallN:\n%s", text)
+	}
+	if strings.Contains(text, "[MaxArgs]uintptr") {
+		t.Errorf("purego wrapper builds an args array; it should call positionally:\n%s", text)
+	}
+
+	// Trailing float32 handle: Syscall2Float32x1, integer result.
+	floatWrap := build(pattern{Name: "H", NumFloats: 1, FloatBits: 32, Layout: "trailing", ResultKind: "int"}, 2)
+	text = render(t, []wrapper{floatWrap})
+	if !strings.Contains(text, "purego.Syscall2Float32x1(fn, a1, a2, f1)") {
+		t.Errorf("float wrapper does not call the purego float entry point:\n%s", text)
+	}
+	if !strings.Contains(text, "return uintptr(r1)") {
+		t.Errorf("float wrapper does not return the integer handle:\n%s", text)
+	}
+
+	// Reject: an interleaved float with an integer after it (ni=2 puts a2 past the
+	// float) has no purego entry point.
+	inter := build(pattern{Name: "I", MinInts: 2, NumFloats: 1, FloatBits: 32, Layout: "interleaved", ResultKind: "int"}, 2)
+	if inter.Params[len(inter.Params)-1].Float {
+		t.Fatal("precondition: interleaved ni=2 should not end in the float")
+	}
+	if err := checkPuregoShapes([]wrapper{inter}); err == nil {
+		t.Error("checkPuregoShapes accepted an interleaved float shape purego cannot express")
+	}
+	// Reject: a float-returning wrapper (purego's float family returns an int).
+	fret := build(pattern{Name: "F", NumFloats: 1, FloatBits: 32, Layout: "trailing"}, 1)
+	if err := checkPuregoShapes([]wrapper{fret}); err == nil {
+		t.Error("checkPuregoShapes accepted a float-returning wrapper")
+	}
+}
+
 // TestValidateRejects covers the guardrails that stop an unrepresentable shape from
 // generating a miscalling wrapper.
 func TestValidateRejects(t *testing.T) {
