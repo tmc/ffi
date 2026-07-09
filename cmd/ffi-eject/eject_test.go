@@ -171,6 +171,63 @@ func assertInlineZeroDep(t *testing.T, dir string) {
 	}
 }
 
+// TestEjectedDispatchReentrancySafe guards against re-introducing the pooled
+// dispatch (Finding B): a sync.Pool-backed shared *syscallArgs corrupts Go->C->Go
+// reentrant calls because the trampoline writes results into a struct a nested call
+// has already recycled. Both ejected dispatch files must use a per-call local that
+// escapes to the heap (runtime_cgocall not //go:noescape), never a pool.
+func TestEjectedDispatchReentrancySafe(t *testing.T) {
+	repo := repoRoot(t)
+	puregoVersion := "v0.11.0-alpha.6"
+
+	for _, tc := range []struct {
+		mode, prefix, file string
+	}{
+		{"linkname", "", "dispatch_purego.go"},
+		{"inline", "ejt_", "dispatch_inline.go"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := t.TempDir()
+			out := filepath.Join(dir, "ffi")
+			if err := run(options{
+				src:           repo,
+				mod:           repo,
+				out:           out,
+				pkg:           "ffi",
+				mode:          tc.mode,
+				prefix:        tc.prefix,
+				puregoVersion: puregoVersion,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(out, tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(data)
+			for _, bad := range []string{"sync.Pool", "argsPool"} {
+				if strings.Contains(src, bad) {
+					t.Errorf("%s ejected %s contains %q; dispatch must be a heap-escaping per-call local, not pooled (Finding B)", tc.mode, tc.file, bad)
+				}
+			}
+			// A //go:noescape pragma on runtime_cgocall keeps the struct on the
+			// stack, which corrupts under a stack move (see dispatch_purego.go).
+			// Match the directive as a full line, not the word in explanatory prose.
+			for _, line := range strings.Split(src, "\n") {
+				if strings.TrimSpace(line) == "//go:noescape" {
+					t.Errorf("%s ejected %s has a //go:noescape pragma; runtime_cgocall must let its arg escape to the heap (Finding B)", tc.mode, tc.file)
+				}
+			}
+			if !strings.Contains(src, "s := syscallArgs{") {
+				t.Errorf("%s ejected %s: dispatch is not a per-call local (want `s := syscallArgs{`)", tc.mode, tc.file)
+			}
+			if !strings.Contains(src, "unsafe.Pointer(&s)") {
+				t.Errorf("%s ejected %s: trampoline is not passed the address of the per-call local (want unsafe.Pointer(&s))", tc.mode, tc.file)
+			}
+		})
+	}
+}
+
 func assertPrefixedDynamicImport(t *testing.T, name string) {
 	t.Helper()
 	data, err := os.ReadFile(name)
