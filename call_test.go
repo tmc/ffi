@@ -80,15 +80,14 @@ float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
 	}
 }
 
-// TestCall_AllocBudget asserts the call path allocates at most one word per call — the
-// dispatch shadow struct, which escapes to the heap for reentrancy safety (see
-// dispatch_purego.go). Anything above one is a regression.
+// TestCall_AllocBudget asserts that the dispatch pool eliminates steady-state
+// allocation after warmup.
 func TestCall_AllocBudget(t *testing.T) {
 	fn := buildSym(t, `#include <stdint.h>
 int64_t addi(int64_t a, int64_t b){ return a + b; }`, "addi")
 	var args [MaxArgs]uintptr
 	args[0], args[1] = 2, 3
-	if allocs := testing.AllocsPerRun(1000, func() { Call(fn, 2, &args, 0) }); allocs > 1 {
-		t.Fatalf("Call = %v allocs/op, want <= 1", allocs)
+	if allocs := testing.AllocsPerRun(1000, func() { Call(fn, 2, &args, 0) }); allocs != 0 {
+		t.Fatalf("Call = %v allocs/op, want 0", allocs)
 	}
 }

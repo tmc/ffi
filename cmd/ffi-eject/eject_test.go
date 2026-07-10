@@ -171,11 +171,9 @@ func assertInlineZeroDep(t *testing.T, dir string) {
 	}
 }
 
-// TestEjectedDispatchReentrancySafe guards against re-introducing the pooled
-// dispatch (Finding B): a sync.Pool-backed shared *syscallArgs corrupts Go->C->Go
-// reentrant calls because the trampoline writes results into a struct a nested call
-// has already recycled. Both ejected dispatch files must use a per-call local that
-// escapes to the heap (runtime_cgocall not //go:noescape), never a pool.
+// TestEjectedDispatchReentrancySafe guards the pooled argument-block lifecycle.
+// Both ejected dispatch files must keep an entry checked out through the C call
+// and result copy, and must not put the entry back while it is still in flight.
 func TestEjectedDispatchReentrancySafe(t *testing.T) {
 	repo := repoRoot(t)
 	puregoVersion := "v0.11.0-alpha.6"
@@ -205,11 +203,6 @@ func TestEjectedDispatchReentrancySafe(t *testing.T) {
 				t.Fatal(err)
 			}
 			src := string(data)
-			for _, bad := range []string{"sync.Pool", "argsPool"} {
-				if strings.Contains(src, bad) {
-					t.Errorf("%s ejected %s contains %q; dispatch must be a heap-escaping per-call local, not pooled (Finding B)", tc.mode, tc.file, bad)
-				}
-			}
 			// A //go:noescape pragma on runtime_cgocall keeps the struct on the
 			// stack, which corrupts under a stack move (see dispatch_purego.go).
 			// Match the directive as a full line, not the word in explanatory prose.
@@ -218,11 +211,15 @@ func TestEjectedDispatchReentrancySafe(t *testing.T) {
 					t.Errorf("%s ejected %s has a //go:noescape pragma; runtime_cgocall must let its arg escape to the heap (Finding B)", tc.mode, tc.file)
 				}
 			}
-			if !strings.Contains(src, "s := syscallArgs{") {
-				t.Errorf("%s ejected %s: dispatch is not a per-call local (want `s := syscallArgs{`)", tc.mode, tc.file)
+			if !strings.Contains(src, "var syscallArgsPool = sync.Pool") {
+				t.Errorf("%s ejected %s: missing syscallArgsPool", tc.mode, tc.file)
 			}
-			if !strings.Contains(src, "unsafe.Pointer(&s)") {
-				t.Errorf("%s ejected %s: trampoline is not passed the address of the per-call local (want unsafe.Pointer(&s))", tc.mode, tc.file)
+			get := strings.Index(src, "s := syscallArgsPool.Get()")
+			call := strings.Index(src, "runtime_cgocall(syscallXABI0, unsafe.Pointer(s))")
+			copyResult := strings.Index(src, "r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1")
+			put := strings.Index(src, "syscallArgsPool.Put(s)")
+			if !(0 <= get && get < call && call < copyResult && copyResult < put) {
+				t.Errorf("%s ejected %s: want pool Get < cgocall < result copy < Put", tc.mode, tc.file)
 			}
 		})
 	}
