@@ -10,7 +10,8 @@
 // C float (float32) returning a float; Call1InterleavedFloat64x1 places one C
 // double between integer words. Integer words are uintptr — convert any integer or
 // pointer argument to uintptr at the call site. A wrapper adds no allocation of its
-// own; the call path makes one allocation (ffi's dispatch shadow struct).
+// own, and the call path is allocation-free in the steady state (ffi pools its
+// dispatch argument block).
 //
 // Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr in
 // a call argument is kept alive and unmoved for the duration of the call. Callers

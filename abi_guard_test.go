@@ -76,11 +76,8 @@ func TestABIReuse(t *testing.T) {
 	}
 }
 
-// TestABIAllocBudget asserts the call path allocates at most one word per call: the
-// dispatch shadow struct, which must escape to the heap so its address survives a
-// goroutine stack move under deep Go->C->Go reentrancy (see dispatch_purego.go and
-// TestDeepNestReentrancyRepro). The linkname bridge still avoids the variadic call's
-// argument-slice allocations; this is the one deliberate allocation, not a regression.
+// TestABIAllocBudget asserts that the dispatch pool eliminates steady-state
+// allocation after warmup.
 func TestABIAllocBudget(t *testing.T) {
 	fn := buildSym(t, srcSum15, "sum15")
 	var args [MaxArgs]uintptr
@@ -88,7 +85,7 @@ func TestABIAllocBudget(t *testing.T) {
 	allocs := testing.AllocsPerRun(1000, func() {
 		Call(fn, 15, &args, 0)
 	})
-	if allocs > 1 {
-		t.Fatalf("Call = %v allocs/op, want <= 1", allocs)
+	if allocs != 0 {
+		t.Fatalf("Call = %v allocs/op, want 0", allocs)
 	}
 }

@@ -2,7 +2,8 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/tmc/ffi.svg)](https://pkg.go.dev/github.com/tmc/ffi)
 
-ABI-correct C calls — including mixed integer/float signatures — at one allocation per call.
+ABI-correct C calls — including mixed integer/float signatures — allocation-free in the
+steady state (the per-call argument block is pooled).
 On most platforms it uses an **unmodified**
 [`github.com/ebitengine/purego`](https://github.com/ebitengine/purego) (no fork, no
 `replace` directive); on windows/amd64 it uses the standard library's
@@ -98,7 +99,7 @@ the whole header; reach for `Register` (below) to call those.
 ### Rich signatures: structs, callbacks, typed returns
 
 `Call`/`CallFloat` (and the wrappers ffi-gen builds over them) are the
-one-allocation-per-call path, but their positional-word shape cannot express a
+allocation-free steady-state path, but their positional-word shape cannot express a
 struct passed *by value*, a C function that calls *back into* Go, or Go-typed
 variadic expansion. For those, `Register` binds a real Go function to a C address
 using reflection:
@@ -118,8 +119,8 @@ apply(cb, 3, 4, 5)
 `Register`/`RegisterLib`/`NewCallback` are thin pass-throughs to purego's
 *public* `RegisterFunc`/`RegisterLibFunc`/`NewCallback`, so they carry purego's
 own compatibility guarantee and sit outside the `abi_guard` coupling. They are a
-different performance tier: calls go through reflection and allocate well beyond
-`Call`'s single per-call allocation — reach for them when a rich signature's
+different performance tier: calls go through reflection and allocate per call,
+unlike `Call`'s pooled, allocation-free steady state — reach for them when a rich signature's
 correctness matters more than per-call cost, and for `Call`/`CallFloat` on the hot
 path. Struct-by-value is
 amd64/arm64 only (every target here qualifies); the Go struct must carry the same

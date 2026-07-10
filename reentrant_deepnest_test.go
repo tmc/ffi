@@ -5,17 +5,16 @@
 //
 // This test distinguishes a correct dispatch from a broken one:
 //
-//   - A shared pooled syscallArgs would recycle an outer frame's in-flight struct in a
-//     nested call and corrupt the outer results.
+//   - A pooled syscallArgs entry must remain checked out until the C call returns and
+//     its result registers have been copied. A nested call then gets another entry.
 //   - A frame-local struct kept on the stack via //go:noescape corrupts differently:
 //     the deeply nested callback grows the goroutine stack, relocating the struct, so
 //     purego's trampoline writes results to the stale address (deterministic failure at
 //     level 3). TestDeepNestPreGrown below is the control that pins the mechanism to
 //     stack growth.
 //
-// The current dispatch escapes the struct to the heap (runtime_cgocall is not
-// //go:noescape), giving it a stable address across stack growth. All three tests here
-// must pass; they fail on the //go:noescape frame-local variant.
+// The current dispatch uses a pool of heap argument blocks. All tests here must
+// pass; they fail on the //go:noescape frame-local variant.
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
