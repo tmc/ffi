@@ -79,7 +79,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
+      # ffivet lives in its own module (cmd/ffivet/go.mod) so its x/tools dep does
+      # not reach ffi's consumers, so it must be built from inside that module —
+      # `go build ./cmd/ffivet` from the root module cannot see the package.
       - name: build ffivet
-        run: go build -o "${{ runner.temp }}/ffivet" ./cmd/ffivet
+        run: go -C cmd/ffivet build -o "${{ runner.temp }}/ffivet" .
       - name: ffivet ./...
         run: "${{ runner.temp }}/ffivet ./..."
