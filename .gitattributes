@@ -1,0 +1,4 @@
+# Generated Go sources are compared byte-for-byte by the calls/ drift guard
+# (TestGeneratedFileUpToDate): gofmt always emits LF, so the checked-out file must
+# be LF on every platform or the guard fails spuriously on Windows checkouts.
+*.go text eol=lf
