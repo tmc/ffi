@@ -22,8 +22,11 @@ import "syscall"
 // On windows/amd64 each argument occupies one positional slot regardless of type;
 // the runtime mirrors the first four slots into the vector registers, so the
 // floatMask is validated but the argument words are passed through unchanged. It
-// returns the first two result registers and, in r3, the Windows last-error code
-// (as syscall.SyscallN reports it), and performs no heap allocation.
+// returns the integer result register in r1; r2 holds the FLOATING-POINT result
+// register's bits (XMM0, which the runtime stores as the second result — not a
+// second integer register as on the trampoline platforms; portable code must not
+// read r2 as an integer result here). r3 is the Windows last-error code (as
+// syscall.SyscallN reports it). Call performs no heap allocation.
 //
 // For a floating-point result use [CallFloat]. The garbage collector does not
 // treat a uintptr as a reference: keep any Go pointer passed through
