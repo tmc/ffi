@@ -39,8 +39,9 @@ import "github.com/ebitengine/purego"
 // through syscall.SyscallN's second result register, matching ffi's own
 // [CallFloat] path there.
 //
-// Unlike [Call], calls made through the bound function use reflection and allocate
-// per call for the argument marshalling, well beyond [Call]'s single allocation.
+// Unlike [Call], which is allocation-free in the steady state, calls made through
+// the bound function use reflection and allocate per call for the argument
+// marshalling.
 func Register(fptr any, fn uintptr) {
 	purego.RegisterFunc(fptr, fn)
 }

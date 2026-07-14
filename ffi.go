@@ -1,6 +1,7 @@
 // Package ffi makes ABI-correct calls to C functions — including mixed
 // integer/float signatures — with argument placement that matches the platform C
-// ABI, at a cost of one allocation per call. On most platforms it reuses
+// ABI, without allocating in the steady state (the per-call argument block is
+// pooled; a call allocates only when the pool is empty). On most platforms it reuses
 // github.com/ebitengine/purego's
 // C-call trampoline (unmodified — no fork, no replace directive); on windows/amd64
 // it goes through the standard library's syscall.SyscallN.
