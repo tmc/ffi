@@ -146,14 +146,26 @@ result register.
 **not** treat a `uintptr` as a reference, so if a Go object's only live reference
 is a `uintptr(unsafe.Pointer(x))` argument, the GC may move or free it *during*
 the call and the C function will dereference freed or relocated memory. When you
-pass a pointer into Go-allocated memory, keep it alive for the whole call:
+pass a pointer into Go-allocated memory, pin it for the whole call:
 
 ```go
 buf := make([]byte, n)
+var p runtime.Pinner
+p.Pin(&buf[0]) // forces buf to the heap and pins it there
 args[0] = uintptr(unsafe.Pointer(&buf[0]))
 r1, _, _ := ffi.Call(fn, 1, &args, 0)
-runtime.KeepAlive(buf) // or pin buf with a runtime.Pinner across the call
+p.Unpin()
 ```
+
+`runtime.KeepAlive(buf)` after the call is **not sufficient by itself**: it stops
+the object from being *freed*, but not from *moving*. A stack-resident object
+moves whenever its goroutine stack grows or the GC relocates the stack, and the
+laundered `uintptr` silently goes stale — the C write lands at the old address
+(`noescape_probe_test.go` demonstrates this deterministically; it also surfaced
+as an intermittent CI failure before the contract was corrected). The `calls/`
+wrappers avoid the ceremony entirely: they are marked `//go:uintptrescapes`, so a
+pointer converted at the wrapper's call site is heap-escaped and kept alive
+automatically.
 
 Pointers into C-allocated memory (from `malloc`, `Dlsym`, etc.) need no such care.
 

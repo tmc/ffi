@@ -5,9 +5,13 @@
 // garbage collector does not treat a uintptr as a reference, so a Go object whose
 // only live reference is a uintptr(unsafe.Pointer(x)) argument can be moved or
 // collected during the call, leaving the C function to dereference freed or
-// relocated memory. The fix is to keep the object alive across the call — with
-// runtime.KeepAlive placed after the call, a pinned runtime.Pinner, or by
-// allocating the object in C memory.
+// relocated memory. The robust fix is a runtime.Pinner bracketing the call (Pin
+// forces the object to the heap and pins it) or a //go:uintptrescapes wrapper;
+// runtime.KeepAlive after the call prevents reclamation but NOT movement, so it
+// is sufficient only for objects that are already heap-resident — a stack-
+// resident object moves with its goroutine stack and the laundered word goes
+// stale (see noescape_probe_test.go in the ffi package). C-allocated memory
+// needs no guard.
 //
 // ffivet reports a Go pointer laundered into an ffi call when nothing keeps it
 // alive after the call. Within a function it is order- and coverage-aware: a
@@ -20,8 +24,10 @@
 // A laundering is accepted — not flagged — when any of three conditions holds: the
 // enclosing function carries //go:uintptrescapes (the compiler pins its call
 // arguments), the call target itself pins (see -target-pins), or a post-call
-// keep-alive covers it. These are interchangeable ways to discharge the same
-// obligation.
+// keep-alive covers it. The first two fully discharge the obligation; a bare
+// KeepAlive is accepted because the analyzer cannot see escape-analysis results,
+// but it discharges only the liveness half — callers of movable (possibly
+// stack-resident) buffers should prefer Pinner even where ffivet is quiet.
 //
 // The -pkg and -funcs flags retarget the check at an ejected copy of the funnel: a
 // downstream package may vendor the Call/CallFloat funnel under its own import path
@@ -59,8 +65,9 @@ const defaultPkgPath = "github.com/tmc/ffi"
 const defaultFuncs = "Call,CallFloat"
 
 const diagMsg = "Go pointer passed to ffi call as uintptr without keeping it alive; " +
-	"the GC may move or free it during the call — add runtime.KeepAlive after the call, " +
-	"pin it with runtime.Pinner, or use C-allocated memory"
+	"the GC may move or free it during the call — pin it with runtime.Pinner across " +
+	"the call (or use C-allocated memory); runtime.KeepAlive after the call guards " +
+	"liveness only, not movement"
 
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".

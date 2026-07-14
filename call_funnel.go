@@ -45,11 +45,17 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // For a C function that returns a floating-point value, use [CallFloat]. r3 holds
 // errno only on darwin; elsewhere it is unspecified — do not read it as errno.
 //
-// The garbage collector does not treat a uintptr as a reference. If an argument is
-// a Go pointer laundered through uintptr(unsafe.Pointer(x)), the caller must keep x
-// alive across the call (with [runtime.KeepAlive] or a pinned [runtime.Pinner]);
-// otherwise the GC may move or free it mid-call. Pointers into C memory need no
-// such care. The ffivet analyzer (cmd/ffivet) flags violations.
+// The garbage collector does not treat a uintptr as a reference, and a laundered
+// uintptr goes stale if the object it names moves. If an argument is a Go pointer
+// laundered through uintptr(unsafe.Pointer(x)), pin x with a [runtime.Pinner]
+// bracketing the call (Pin also forces x to the heap), or call through a
+// //go:uintptrescapes wrapper such as the calls/ package generates.
+// [runtime.KeepAlive] after the call is NOT sufficient by itself: it prevents
+// reclamation but not movement, and a stack-resident x moves whenever the
+// goroutine stack grows or the GC relocates it, leaving the C function writing
+// through the stale address (noescape_probe_test.go demonstrates this). Pointers
+// into C memory need no such care. The ffivet analyzer (cmd/ffivet) flags
+// launders with no guard at all.
 //
 // fn must be non-zero, args non-nil, n in [0, MaxArgs], and floatMask must not mark
 // a position beyond n; Call panics otherwise.
