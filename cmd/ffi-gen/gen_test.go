@@ -36,6 +36,26 @@ func TestParseAndGenerate(t *testing.T) {
 	}
 }
 
+// TestIntegerOnlyOmitsMath checks that a spec with no float arguments or
+// results generates no math import; an unused import would not compile.
+func TestIntegerOnlyOmitsMath(t *testing.T) {
+	specs, err := parseSpecs("Memset(dst uintptr, c int, n uintptr) uintptr\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := generate("intonly", specs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(code)
+	if strings.Contains(src, `"math"`) {
+		t.Errorf("integer-only spec imports math:\n---\n%s", src)
+	}
+	if !strings.Contains(src, `import "github.com/tmc/ffi"`) {
+		t.Errorf("generated code missing ffi import\n---\n%s", src)
+	}
+}
+
 // TestSharedType checks the "x, y float32" shared-type parameter form.
 func TestSharedType(t *testing.T) {
 	specs, err := parseSpecs("F(a, b, c float64) float64\n")
