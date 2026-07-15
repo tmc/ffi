@@ -1,0 +1,80 @@
+# Validation harness for the noescape-probe rewrite (fix: "require pinning, not
+# KeepAlive, for laundered Go pointers"). NOT part of the push/PR matrix on main;
+# runs on ci/** push and workflow_dispatch so it never gates normal CI.
+#
+# The old intermittent test (TestNoescapeProbe_UVariantStable) is gone. Its
+# replacements, both run here many times across a GOMAXPROCS x CGO grid:
+#   - TestNoescapeProbe_PinnedStable       — the sound (Pinner) path; must NEVER
+#     fail, at any GOMAXPROCS, either CGO mode.
+#   - TestNoescapeProbe_KeepAliveOnlyUnsound — deterministic movement==corruption
+#     proof (forces a stack move); must PASS (it self-skips only if the stack
+#     happened not to move on a given configuration).
+# Prior evidence established the original failure was CGO-mode-INDEPENDENT stack
+# movement (CGO=0 ~40%, CGO=1 ~44% at GOMAXPROCS=4; 0% at GOMAXPROCS=1), so the grid
+# keeps both axes to prove the fix holds across all of them.
+# Each leg tallies --- PASS / --- FAIL PER TEST; the step never fails the job.
+
+name: repro-noescape
+
+on:
+  push:
+    branches: ["ci/**"]
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "iterations per test per leg (go test -count)"
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    name: ubuntu CGO=${{ matrix.cgo }} GOMAXPROCS=${{ matrix.gomaxprocs }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cgo: ["0", "1"]
+        gomaxprocs: ["1", "4"]
+    env:
+      CGO_ENABLED: ${{ matrix.cgo }}
+      GOMAXPROCS: ${{ matrix.gomaxprocs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: repro loop
+        run: |
+          count='${{ github.event.inputs.count }}'
+          count="${count:-300}"
+          echo "CGO_ENABLED=$CGO_ENABLED GOMAXPROCS=$GOMAXPROCS count=$count"
+          # Run BOTH replacement probes -count times; never abort on failure.
+          set +e
+          go test -run '^TestNoescapeProbe_(PinnedStable|KeepAliveOnlyUnsound)$' \
+            -count="$count" -v . > repro.log 2>&1
+          go_exit=$?
+          set -e
+          pin_pass=$(grep -c -- '--- PASS: TestNoescapeProbe_PinnedStable' repro.log || true)
+          pin_fail=$(grep -c -- '--- FAIL: TestNoescapeProbe_PinnedStable' repro.log || true)
+          ka_pass=$(grep -c -- '--- PASS: TestNoescapeProbe_KeepAliveOnlyUnsound' repro.log || true)
+          ka_fail=$(grep -c -- '--- FAIL: TestNoescapeProbe_KeepAliveOnlyUnsound' repro.log || true)
+          ka_skip=$(grep -c -- '--- SKIP: TestNoescapeProbe_KeepAliveOnlyUnsound' repro.log || true)
+          echo "=================== RESULT ==================="
+          echo "CGO_ENABLED=$CGO_ENABLED  GOMAXPROCS=$GOMAXPROCS  count=$count  go_exit=$go_exit"
+          echo "PinnedStable:          PASS=$pin_pass  FAIL=$pin_fail"
+          echo "KeepAliveOnlyUnsound:  PASS=$ka_pass  FAIL=$ka_fail  SKIP=$ka_skip"
+          if [ "$pin_fail" -gt 0 ] || [ "$ka_fail" -gt 0 ]; then
+            echo "---- sample failing lines ----"
+            grep -nE 'pinned path corrupted|moved .* != corrupted|pinned control' repro.log | head -40 || true
+          fi
+          echo "============================================="
+      - name: upload repro log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repro-log-cgo-${{ matrix.cgo }}-gomaxprocs-${{ matrix.gomaxprocs }}
+          path: repro.log
+          if-no-files-found: warn
