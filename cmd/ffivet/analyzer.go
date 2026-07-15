@@ -148,6 +148,7 @@ func run(pass *analysis.Pass) (any, error) {
 		return nil, nil // package does not use the target funnel; nothing to check
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+	funcs := targetFuncs()
 
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)}, func(n ast.Node) {
 		var body *ast.BlockStmt
@@ -162,7 +163,7 @@ func run(pass *analysis.Pass) (any, error) {
 			body = fn.Body
 		}
 		if body != nil {
-			checkFunc(pass, body, enclosingPins)
+			checkFunc(pass, body, enclosingPins, funcs)
 		}
 	})
 	return nil, nil
@@ -187,14 +188,14 @@ func hasUintptrescapes(doc *ast.CommentGroup) bool {
 // so a keep-alive in a sibling closure does not mask a leak here. When enclosingPins
 // is true the function carries //go:uintptrescapes, which the compiler honors by
 // pinning every uintptr-converted call argument for the call's duration — so there
-// is nothing to flag.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool) {
+// is nothing to flag. funcs is the configured entry-point set from targetFuncs.
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, funcs map[string]bool) {
 	// (a) enclosing directive, or (b) the configured targets pin themselves: either
 	// discharges the obligation for every laundering in this body.
 	if enclosingPins || targetPins {
 		return
 	}
-	calls := ffiCalls(pass, body)
+	calls := ffiCalls(pass, body, funcs)
 	if len(calls) == 0 {
 		return
 	}
@@ -251,11 +252,12 @@ func covered(l launderSite, guards []guardSite, afterPos token.Pos) bool {
 }
 
 // ffiCalls returns every ffi.Call* call expression in body, excluding nested func
-// literals.
-func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt) []*ast.CallExpr {
+// literals. funcs is the configured entry-point set from targetFuncs, computed
+// once per run rather than per call expression.
+func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool) []*ast.CallExpr {
 	var out []*ast.CallExpr
 	walkNoNestedFuncs(body, func(n ast.Node) {
-		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call) {
+		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call, funcs) {
 			out = append(out, call)
 		}
 	})
@@ -265,7 +267,7 @@ func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt) []*ast.CallExpr {
 // isFFICall reports whether call invokes a configured call entry point in the
 // target package. The call may be package-qualified (ffi.Call) or, for the ejected
 // funnel analyzed in its own package, a bare identifier (Call).
-func isFFICall(pass *analysis.Pass, call *ast.CallExpr) bool {
+func isFFICall(pass *analysis.Pass, call *ast.CallExpr, funcs map[string]bool) bool {
 	var fn *types.Func
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
@@ -277,7 +279,7 @@ func isFFICall(pass *analysis.Pass, call *ast.CallExpr) bool {
 		return false
 	}
 	name := fn.Name()
-	if funcs := targetFuncs(); funcs != nil {
+	if funcs != nil {
 		return funcs[name]
 	}
 	// Empty -funcs: any exported name starting with "Call" (Call, CallFloat, and
