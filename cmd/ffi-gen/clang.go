@@ -120,18 +120,24 @@ func specFromFunc(node *clangNode) (spec, error) {
 	return spec{name: exportName(node.Name), params: params, result: result}, nil
 }
 
-// exportName makes a C function name an exported Go identifier by upper-casing
-// its first letter. C names are conventionally lower-case, which would generate
-// an unexported (uncallable-from-outside) wrapper.
+// exportName makes a C function name an exported Go identifier: underscore-
+// separated words become capitalized words (my_powf -> MyPowf, SDL_Init ->
+// SDLInit), since exported Go names carry no underscores. C names are
+// conventionally lower-case, which would generate an unexported
+// (uncallable-from-outside) wrapper.
 func exportName(c string) string {
-	if c == "" {
-		return c
+	var b strings.Builder
+	for word := range strings.SplitSeq(c, "_") {
+		if word == "" {
+			continue
+		}
+		r := []rune(word)
+		if r[0] >= 'a' && r[0] <= 'z' {
+			r[0] -= 'a' - 'A'
+		}
+		b.WriteString(string(r))
 	}
-	r := []rune(c)
-	if r[0] >= 'a' && r[0] <= 'z' {
-		r[0] -= 'a' - 'A'
-	}
-	return string(r)
+	return b.String()
 }
 
 // goType maps a clang qualified C type to the Go type name classify understands.

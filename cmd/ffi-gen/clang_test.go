@@ -51,13 +51,13 @@ void my_free(void *p);
 	}
 	src := string(code)
 	for _, want := range []string{
-		"func My_powf(fn uintptr, x float32, y float32) float32 {",
+		"func MyPowf(fn uintptr, x float32, y float32) float32 {",
 		"ffi.CallFloat(fn, 2, &args, 3)", // both floats
-		"func My_ldexp(fn uintptr, x float64, n int32) float64 {",
+		"func MyLdexp(fn uintptr, x float64, n int32) float64 {",
 		"ffi.CallFloat(fn, 2, &args, 1)", // only x is float
-		"func My_cmp(fn uintptr, a uintptr, b uintptr, n uint64) int32 {",
+		"func MyCmp(fn uintptr, a uintptr, b uintptr, n uint64) int32 {",
 		"ffi.Call(fn, 3, &args, 0)", // pointers -> uintptr, no floats
-		"func My_free(fn uintptr, p uintptr) {",
+		"func MyFree(fn uintptr, p uintptr) {",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("generated code missing %q\n---\n%s", want, src)
@@ -156,5 +156,21 @@ func TestGoType(t *testing.T) {
 	}
 	if _, err := goType("struct foo"); err == nil {
 		t.Error("goType(struct foo) should reject by-value struct")
+	}
+}
+
+func TestExportName(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"powf", "Powf"},
+		{"my_powf", "MyPowf"},
+		{"SDL_Init", "SDLInit"},
+		{"_private", "Private"},
+		{"a__b", "AB"},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := exportName(c.in); got != c.want {
+			t.Errorf("exportName(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }
