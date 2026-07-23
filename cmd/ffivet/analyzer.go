@@ -23,11 +23,19 @@
 //
 // A laundering is accepted — not flagged — when any of three conditions holds: the
 // enclosing function carries //go:uintptrescapes (the compiler pins its call
-// arguments), the call target itself pins (see -target-pins), or a post-call
-// keep-alive covers it. The first two fully discharge the obligation; a bare
-// KeepAlive is accepted because the analyzer cannot see escape-analysis results,
-// but it discharges only the liveness half — callers of movable (possibly
-// stack-resident) buffers should prefer Pinner even where ffivet is quiet.
+// arguments), the call target itself pins and the conversion is written directly
+// as an argument of the target call (see -target-pins), or a post-call keep-alive
+// covers it. The first two fully discharge the obligation; a bare KeepAlive is
+// accepted because the analyzer cannot see escape-analysis results, but it
+// discharges only the liveness half — callers of movable (possibly stack-resident)
+// buffers should prefer Pinner even where ffivet is quiet.
+//
+// The direct-argument requirement mirrors the compiler exactly: the
+// //go:uintptrescapes rewrite fires only on an argument that is syntactically an
+// unsafe.Pointer-to-uintptr conversion. A pointer laundered to a uintptr local
+// first, wrapped in arithmetic, or detoured through a named uintptr type arrives
+// at the pinning target as a plain integer — nothing is pinned — so those shapes
+// still require a caller-side guard even under -target-pins.
 //
 // The -pkg and -funcs flags retarget the check at an ejected copy of the funnel: a
 // downstream package may vendor the Call/CallFloat funnel under its own import path
@@ -100,8 +108,8 @@ func newFlags() flag.FlagSet {
 			"empty means any exported name starting with \"Call\"")
 	fs.BoolVar(&targetPins, "target-pins", false,
 		"treat the configured entry points as carrying //go:uintptrescapes (they pin "+
-			"their own pointer arguments); set when checking generated wrappers, leave "+
-			"off for the ffi.Call/CallFloat funnel")
+			"a pointer converted to uintptr directly in a call argument); set when "+
+			"checking generated wrappers, leave off for the ffi.Call/CallFloat funnel")
 	return *fs
 }
 
@@ -125,7 +133,8 @@ func targetFuncs() map[string]bool {
 // derived from one) that may flow into an ffi call.
 type launderSite struct {
 	pos  token.Pos
-	root *types.Var // the Go variable being laundered, or nil if not a simple ident
+	conv *ast.CallExpr // the uintptr conversion expression itself
+	root *types.Var    // the Go variable being laundered, or nil if not a simple ident
 }
 
 // guardSite is a runtime.KeepAlive or runtime.Pinner.Pin call.
@@ -190,9 +199,11 @@ func hasUintptrescapes(doc *ast.CommentGroup) bool {
 // pinning every uintptr-converted call argument for the call's duration — so there
 // is nothing to flag. funcs is the configured entry-point set from targetFuncs.
 func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, funcs map[string]bool) {
-	// (a) enclosing directive, or (b) the configured targets pin themselves: either
-	// discharges the obligation for every laundering in this body.
-	if enclosingPins || targetPins {
+	// (a) An enclosing directive discharges the obligation for every laundering in
+	// this body. A pinning target (-target-pins) is narrower: it discharges only a
+	// conversion written directly as an argument of a target call, decided
+	// per-launder in the loop below.
+	if enclosingPins {
 		return
 	}
 	calls := ffiCalls(pass, body, funcs)
@@ -208,11 +219,32 @@ func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, fun
 			// A laundering with no ffi call it can feed in this function; skip it.
 			continue
 		}
+		if targetPins && slices.ContainsFunc(calls, func(c *ast.CallExpr) bool {
+			return isDirectArg(c, l.conv)
+		}) {
+			continue // (b) the conversion is a target-call argument: the callee pins it
+		}
 		if covered(l, guards, call.End()) {
 			continue
 		}
 		pass.Reportf(l.pos, diagMsg)
 	}
+}
+
+// isDirectArg reports whether conv is itself one of call's argument expressions
+// (modulo parentheses). This mirrors the compiler's //go:uintptrescapes rewrite
+// (cmd/compile/internal/escape.rewriteArgument), which pins a pointer only when the
+// argument is syntactically an unsafe.Pointer-to-uintptr conversion. A conversion
+// nested deeper in the argument — behind arithmetic, a named-uintptr detour, or
+// another call — or assigned to a local first is invisible to the rewrite: the
+// target receives a plain integer and pins nothing.
+func isDirectArg(call *ast.CallExpr, conv *ast.CallExpr) bool {
+	for _, arg := range call.Args {
+		if ast.Unparen(arg) == conv {
+			return true
+		}
+	}
+	return false
 }
 
 // callFor returns the ffi call a laundering at pos feeds: the call whose source
@@ -303,7 +335,7 @@ func launderSites(pass *analysis.Pass, body *ast.BlockStmt) []launderSite {
 		if !derivesFromGoPointer(pass, call.Args[0]) {
 			return
 		}
-		out = append(out, launderSite{pos: call.Pos(), root: rootVar(pass, call.Args[0])})
+		out = append(out, launderSite{pos: call.Pos(), conv: call, root: rootVar(pass, call.Args[0])})
 	})
 	return out
 }

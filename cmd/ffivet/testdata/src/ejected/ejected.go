@@ -1,8 +1,11 @@
 // Package ejected models a downstream copy of the ffi funnel — the shape ffivet
 // lints when retargeted with -pkg ejected -funcs Call1,Call2 -target-pins. The
 // Call<N> entry points carry //go:uintptrescapes, so a caller that converts a Go
-// pointer directly in a Call<N> argument is already pinned and must not be flagged;
-// a call to a non-pinning entry point (noescapeFwd) still requires a keep-alive.
+// pointer directly in a Call<N> argument is already pinned and must not be flagged.
+// The directive covers only that shape: a pointer laundered to a uintptr local
+// first (or hidden behind arithmetic or a named-uintptr detour) arrives at the
+// target as a plain integer, is not pinned, and still needs a caller-side
+// keep-alive — those launderings are checked and flagged even under -target-pins.
 package ejected
 
 import (
@@ -39,4 +42,57 @@ func stillNeedsKeepAlive(p *byte) {
 // pin, nothing to flag.
 func integerArg(n uintptr) {
 	Call1(n)
+}
+
+// launderToLocalBad: the coverage-hole case. The Go pointer is laundered to a
+// uintptr LOCAL before the Call1 — the conversion is not a Call1 argument, so
+// Call1's //go:uintptrescapes never sees it (the pointer is dead at the call; only
+// an integer arrives) and there is no keep-alive. Must flag even under
+// -target-pins.
+func launderToLocalBad(p *byte) {
+	u := uintptr(unsafe.Pointer(p)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	Call1(u)
+}
+
+// launderToLocalKept: same off-argument launder, but a post-call KeepAlive on the
+// same variable discharges the liveness obligation. Clean.
+func launderToLocalKept(p *byte) {
+	u := uintptr(unsafe.Pointer(p))
+	Call1(u)
+	runtime.KeepAlive(p)
+}
+
+// launderToLocalWrongVar: KeepAlive names the wrong variable, so the leaked
+// launder of q is still uncovered. p is safe; q must be flagged.
+func launderToLocalWrongVar(p, q *byte) {
+	up := uintptr(unsafe.Pointer(p))
+	uq := uintptr(unsafe.Pointer(q)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+	Call2(up, uq)
+	runtime.KeepAlive(p) // covers p, not q
+}
+
+// inArgListStillClean: the conversion sits directly in Call1's argument list, so
+// Call1's //go:uintptrescapes pins it — no keep-alive needed, must NOT flag.
+// Regression anchor for the hole-fix staying quiet on the correct pattern.
+func inArgListStillClean(p *byte) {
+	Call1(uintptr(unsafe.Pointer(p)))
+}
+
+// word is a named type with underlying uintptr, for namedDetour.
+type word uintptr
+
+// namedDetour: the argument is uintptr(word(unsafe.Pointer(p))) — inside Call1's
+// argument extent, but the compiler's rewrite fires only when the argument is
+// itself an unsafe.Pointer-to-uintptr conversion; here the outer conversion's
+// operand is a word, so nothing is pinned. In-extent is not enough — must flag.
+func namedDetour(p *byte) {
+	Call1(uintptr(word(unsafe.Pointer(p)))) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
+}
+
+// arithmeticDetour: uintptr(unsafe.Pointer(p))+8 as the argument. The argument is
+// an addition, not a conversion, so the target's directive does not pin the
+// pointer even though the conversion is textually inside the argument list. Must
+// flag.
+func arithmeticDetour(p *[16]byte) {
+	Call1(uintptr(unsafe.Pointer(p)) + 8) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
 }

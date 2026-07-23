@@ -12,7 +12,9 @@ func TestAnalyzer(t *testing.T) {
 
 // TestAnalyzerRetargeted checks the -pkg / -funcs / -target-pins configuration: the
 // same analyzer, pointed at a downstream copy of the funnel whose entry points carry
-// //go:uintptrescapes, must recognize those targets as pinning and flag nothing.
+// //go:uintptrescapes, must accept a conversion written directly as a target-call
+// argument (the callee pins it) while still flagging a pointer laundered to a local
+// or hidden behind a detour, which the callee's directive cannot see.
 func TestAnalyzerRetargeted(t *testing.T) {
 	defer setFlags("ejected", "Call1,Call2", true)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ejected")
