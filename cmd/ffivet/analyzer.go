@@ -21,14 +21,19 @@
 // pointer arithmetic (unsafe.Add / unsafe.Slice over such a pointer), and through
 // a named type whose underlying type is uintptr.
 //
-// A laundering is accepted — not flagged — when any of three conditions holds: the
-// enclosing function carries //go:uintptrescapes (the compiler pins its call
-// arguments), the call target itself pins and the conversion is written directly
-// as an argument of the target call (see -target-pins), or a post-call keep-alive
-// covers it. The first two fully discharge the obligation; a bare KeepAlive is
+// A laundering is accepted — not flagged — when either of two conditions holds:
+// the call target itself pins and the conversion is written directly as an
+// argument of the target call (see -target-pins), or a post-call keep-alive
+// covers it. The first fully discharges the obligation; a bare KeepAlive is
 // accepted because the analyzer cannot see escape-analysis results, but it
 // discharges only the liveness half — callers of movable (possibly stack-resident)
 // buffers should prefer Pinner even where ffivet is quiet.
+//
+// A //go:uintptrescapes directive on the enclosing function discharges nothing:
+// the directive acts at calls TO the marked function — the compiler pins a
+// pointer converted to uintptr in the marked function's argument list at each
+// caller — and has no effect on the calls the function itself makes, so a
+// laundering inside its body needs a guard like any other.
 //
 // The direct-argument requirement mirrors the compiler exactly: the
 // //go:uintptrescapes rewrite fires only on an argument that is syntactically an
@@ -184,51 +189,24 @@ func run(pass *analysis.Pass) (any, error) {
 
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)}, func(n ast.Node) {
 		var body *ast.BlockStmt
-		enclosingPins := false
 		switch fn := n.(type) {
 		case *ast.FuncDecl:
 			body = fn.Body
-			// (a) An enclosing //go:uintptrescapes pins every pointer converted to
-			// uintptr in this function's own call arguments — the forwarder shape.
-			enclosingPins = hasUintptrescapes(fn.Doc)
 		case *ast.FuncLit:
 			body = fn.Body
 		}
 		if body != nil {
-			checkFunc(pass, body, enclosingPins, funcs)
+			checkFunc(pass, body, funcs)
 		}
 	})
 	return nil, nil
 }
 
-// hasUintptrescapes reports whether a doc comment group carries the
-// //go:uintptrescapes compiler directive.
-func hasUintptrescapes(doc *ast.CommentGroup) bool {
-	if doc == nil {
-		return false
-	}
-	for _, c := range doc.List {
-		if strings.TrimSpace(c.Text) == "//go:uintptrescapes" {
-			return true
-		}
-	}
-	return false
-}
-
 // checkFunc analyzes a single function body. It scans only the statements directly
 // in this body (not nested func literals, which are analyzed as their own units),
-// so a keep-alive in a sibling closure does not mask a leak here. When enclosingPins
-// is true the function carries //go:uintptrescapes, which the compiler honors by
-// pinning every uintptr-converted call argument for the call's duration — so there
-// is nothing to flag. funcs is the configured entry-point set from targetFuncs.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, funcs map[string]bool) {
-	// (a) An enclosing directive discharges the obligation for every laundering in
-	// this body. A pinning target (-target-pins) is narrower: it discharges only a
-	// conversion written directly as an argument of a target call, decided
-	// per-launder in the loop below.
-	if enclosingPins {
-		return
-	}
+// so a keep-alive in a sibling closure does not mask a leak here. funcs is the
+// configured entry-point set from targetFuncs.
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool) {
 	calls := ffiCalls(pass, body, funcs)
 	if len(calls) == 0 {
 		return
@@ -245,7 +223,7 @@ func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, fun
 		if targetPins && slices.ContainsFunc(calls, func(c *ast.CallExpr) bool {
 			return isDirectArg(c, l.conv)
 		}) {
-			continue // (b) the conversion is a target-call argument: the callee pins it
+			continue // the conversion is a target-call argument: the callee pins it
 		}
 		ok, strong := covered(l, guards, call.End())
 		if ok && (strong || !requirePinner) {

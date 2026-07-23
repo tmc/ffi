@@ -48,14 +48,14 @@ func inArgListOK(p *byte) {
 	Call1(uintptr(unsafe.Pointer(p)))
 }
 
-// enclosingEscapesOK: enclosing //go:uintptrescapes pins; strict mode must not
-// flag.
+// enclosingEscapesNotEnough: //go:uintptrescapes on the enclosing function acts
+// at calls TO it, not on the calls it makes, so this body's unguarded laundering
+// is flagged — with the ordinary leak message, in both modes.
 //
 //go:uintptrescapes
-func enclosingEscapesOK(p *byte) {
-	u := uintptr(unsafe.Pointer(p))
+func enclosingEscapesNotEnough(p *byte) {
+	u := uintptr(unsafe.Pointer(p)) // want `without keeping it alive`
 	Call1(u)
-	_ = u
 }
 
 // uncoveredStillBad: no guard at all — flagged in both modes, with the ordinary

@@ -22,8 +22,8 @@ func TestAnalyzerRetargeted(t *testing.T) {
 
 // TestAnalyzerStrict checks -require-pinner: a bare runtime.KeepAlive no longer
 // discharges a laundering (liveness only, not movement), so KeepAlive-only sites
-// are flagged with the strict message; Pinner, in-argument-list, and enclosing
-// pins stay clean, and an uncovered leak keeps the ordinary message.
+// are flagged with the strict message; Pinner and in-argument-list pins stay
+// clean, and an uncovered leak keeps the ordinary message.
 func TestAnalyzerStrict(t *testing.T) {
 	defer setFlags("strict", "Call1", true, true)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "strict")

@@ -166,14 +166,28 @@ func notFFI(p *int) {
 	other.CallN(uintptr(unsafe.Pointer(p)), 0) // no diagnostic: not github.com/tmc/ffi
 }
 
-// enclosingEscapes: the enclosing function carries //go:uintptrescapes, so the
-// compiler pins every pointer converted to uintptr in its call arguments for the
-// call's duration. No KeepAlive is needed and none must be demanded — this is the
-// generated-wrapper / forwarder shape.
+// enclosingEscapes: //go:uintptrescapes on the ENCLOSING function does not
+// protect this body. The directive acts at calls TO the marked function — the
+// compiler pins a pointer converted to uintptr in the marked function's argument
+// list at each of its callers (cmd/compile/internal/escape.rewriteArgument reads
+// the pragma from the callee) — and does nothing for the calls the function
+// makes. ffi.Call does not pin, so the laundering still needs a guard.
 //
 //go:uintptrescapes
 func enclosingEscapes(p *byte) {
 	var ints [ffi.MaxArgs]uintptr
-	ints[0] = uintptr(unsafe.Pointer(p)) // no diagnostic: enclosing //go:uintptrescapes pins it
+	ints[0] = uintptr(unsafe.Pointer(p)) // want `Go pointer passed to ffi call as uintptr without keeping it alive`
 	ffi.Call(1, 1, &ints, 0)
+}
+
+// enclosingEscapesGuarded: the same body made sound the ordinary way, with a
+// post-call KeepAlive; the enclosing directive is irrelevant either way. No
+// diagnostic.
+//
+//go:uintptrescapes
+func enclosingEscapesGuarded(p *byte) {
+	var ints [ffi.MaxArgs]uintptr
+	ints[0] = uintptr(unsafe.Pointer(p))
+	ffi.Call(1, 1, &ints, 0)
+	runtime.KeepAlive(p)
 }
