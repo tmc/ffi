@@ -37,6 +37,15 @@
 // at the pinning target as a plain integer — nothing is pinned — so those shapes
 // still require a caller-side guard even under -target-pins.
 //
+// With -require-pinner (opt-in, default off) a bare KeepAlive no longer discharges
+// the obligation: a laundering covered only by KeepAlive is reported with a
+// distinct strict-mode message. The analyzer cannot see escape analysis, so strict
+// mode is over-broad by design — it also flags heap-resident buffers whose
+// KeepAlive is in fact sufficient — and is meant as an audit sweep ("show me every
+// laundering relying on KeepAlive"), not a CI gate. The movement hazard it polices
+// is demonstrated by the ffi package's noescape probe test: a stack copy relocates
+// a KeepAlive-guarded buffer and the laundered word goes stale.
+//
 // The -pkg and -funcs flags retarget the check at an ejected copy of the funnel: a
 // downstream package may vendor the Call/CallFloat funnel under its own import path
 // and generate typed Call<N> wrappers over it. Point ffivet at that package with
@@ -77,15 +86,22 @@ const diagMsg = "Go pointer passed to ffi call as uintptr without keeping it ali
 	"the call (or use C-allocated memory); runtime.KeepAlive after the call guards " +
 	"liveness only, not movement"
 
+const strictDiagMsg = "Go pointer discharged only by runtime.KeepAlive; strict mode " +
+	"(-require-pinner) requires runtime.Pinner because KeepAlive guards liveness but " +
+	"not movement — a stack copy relocates the buffer and the laundered word goes stale"
+
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
 // targetPins declares that the configured entry points themselves carry
 // //go:uintptrescapes (so they pin their own pointer arguments); it is false for
 // ffi.Call/CallFloat, which do not pin and require the caller to keep alive.
+// requirePinner is the opt-in strict mode: a bare runtime.KeepAlive no longer
+// discharges a laundering.
 var (
-	pkgPath    = defaultPkgPath
-	funcNames  = defaultFuncs
-	targetPins = false
+	pkgPath       = defaultPkgPath
+	funcNames     = defaultFuncs
+	targetPins    = false
+	requirePinner = false
 )
 
 // analyzer is the ffivet Analyzer.
@@ -110,6 +126,12 @@ func newFlags() flag.FlagSet {
 		"treat the configured entry points as carrying //go:uintptrescapes (they pin "+
 			"a pointer converted to uintptr directly in a call argument); set when "+
 			"checking generated wrappers, leave off for the ffi.Call/CallFloat funnel")
+	fs.BoolVar(&requirePinner, "require-pinner", false,
+		"strict mode (opt-in): require runtime.Pinner, not a bare runtime.KeepAlive, "+
+			"to discharge a laundering — KeepAlive guards liveness but not movement, so "+
+			"it is unsound for a stack-resident buffer (a stack copy relocates it and "+
+			"the laundered word goes stale); over-broad by design, an audit sweep "+
+			"rather than a CI gate")
 	return *fs
 }
 
@@ -141,6 +163,7 @@ type launderSite struct {
 type guardSite struct {
 	pos      token.Pos
 	covers   *types.Var // the variable it keeps alive, or nil if not a simple ident
+	pin      bool       // true for a Pinner.Pin: movement-sound, satisfies -require-pinner
 	anyMode  bool       // true for a guard whose argument we could not resolve
 	anyOrder bool       // true when the guard's effect is not tied to its source position:
 	//                     a Pinner.Pin brackets the call, and a deferred KeepAlive runs at
@@ -224,7 +247,13 @@ func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingPins bool, fun
 		}) {
 			continue // (b) the conversion is a target-call argument: the callee pins it
 		}
-		if covered(l, guards, call.End()) {
+		ok, strong := covered(l, guards, call.End())
+		if ok && (strong || !requirePinner) {
+			continue
+		}
+		if ok {
+			// Covered only by a bare KeepAlive, which -require-pinner rejects.
+			pass.Reportf(l.pos, strictDiagMsg)
 			continue
 		}
 		pass.Reportf(l.pos, diagMsg)
@@ -263,24 +292,30 @@ func callFor(calls []*ast.CallExpr, pos token.Pos) (*ast.CallExpr, bool) {
 	return best, best != nil
 }
 
-// covered reports whether laundering l is protected by a guard. A plain
-// runtime.KeepAlive is a barrier that must appear after the call (guard position
-// strictly after afterPos, the call's end). A guard whose effect is not tied to
-// its source position — a runtime.Pinner.Pin (which brackets the call) or a
-// deferred runtime.KeepAlive (which runs at function return) — counts wherever it
-// appears. When l names a concrete variable, the guard must cover that same
-// variable (or be an unresolvable guard we conservatively trust). When l's root is
-// unknown, any qualifying guard suffices (coarse fallback — no false positives).
-func covered(l launderSite, guards []guardSite, afterPos token.Pos) bool {
+// covered reports whether laundering l is protected by a guard, and whether that
+// protection is strong: a runtime.Pinner.Pin (movement-sound) or a guard whose
+// argument could not be resolved (conservatively trusted). A plain
+// runtime.KeepAlive is a weak guard — it satisfies the default mode but not
+// -require-pinner — and must appear after the call (guard position strictly after
+// afterPos, the call's end). A guard whose effect is not tied to its source
+// position — a Pin (which brackets the call) or a deferred KeepAlive (which runs
+// at function return) — counts wherever it appears. When l names a concrete
+// variable, the guard must cover that same variable (or be an unresolvable guard
+// we conservatively trust). When l's root is unknown, any qualifying guard
+// suffices (coarse fallback — no false positives).
+func covered(l launderSite, guards []guardSite, afterPos token.Pos) (ok, strong bool) {
 	for _, g := range guards {
 		if !g.anyOrder && g.pos <= afterPos {
 			continue // a positional KeepAlive must come AFTER the call
 		}
 		if l.root == nil || g.anyMode || g.covers == l.root {
-			return true
+			if g.pin || g.anyMode {
+				return true, true
+			}
+			ok = true // a bare KeepAlive; keep looking for a strong guard
 		}
 	}
-	return false
+	return ok, false
 }
 
 // ffiCalls returns every ffi.Call* call expression in body, excluding nested func
@@ -483,7 +518,7 @@ func guardSites(pass *analysis.Pass, body *ast.BlockStmt) []guardSite {
 		if !isKeepAlive && !isPin {
 			return
 		}
-		g := guardSite{pos: call.Pos(), anyOrder: isPin || deferred[call.Pos()]}
+		g := guardSite{pos: call.Pos(), pin: isPin, anyOrder: isPin || deferred[call.Pos()]}
 		if len(call.Args) >= 1 {
 			g.covers = rootVar(pass, call.Args[0])
 		}

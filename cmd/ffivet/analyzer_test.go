@@ -16,15 +16,24 @@ func TestAnalyzer(t *testing.T) {
 // argument (the callee pins it) while still flagging a pointer laundered to a local
 // or hidden behind a detour, which the callee's directive cannot see.
 func TestAnalyzerRetargeted(t *testing.T) {
-	defer setFlags("ejected", "Call1,Call2", true)()
+	defer setFlags("ejected", "Call1,Call2", true, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ejected")
+}
+
+// TestAnalyzerStrict checks -require-pinner: a bare runtime.KeepAlive no longer
+// discharges a laundering (liveness only, not movement), so KeepAlive-only sites
+// are flagged with the strict message; Pinner, in-argument-list, and enclosing
+// pins stay clean, and an uncovered leak keeps the ordinary message.
+func TestAnalyzerStrict(t *testing.T) {
+	defer setFlags("strict", "Call1", true, true)()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "strict")
 }
 
 // TestAnalyzerForwarder checks the mlx-go //go:noescape-forwarder shapes: pointed at
 // a non-pinning forwarder (-funcs FastSliceU -target-pins=false), a caller that keeps
 // its buffers alive is clean and one that does not is flagged per laundering.
 func TestAnalyzerForwarder(t *testing.T) {
-	defer setFlags("forwarder", "FastSliceU", false)()
+	defer setFlags("forwarder", "FastSliceU", false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "forwarder")
 }
 
@@ -33,14 +42,16 @@ func TestAnalyzerForwarder(t *testing.T) {
 // SyscallN. The pin does not transfer to a caller that launders a Go pointer through
 // the forwarder, so a caller without a KeepAlive must be flagged.
 func TestAnalyzerVariadicForwarder(t *testing.T) {
-	defer setFlags("variadicforwarder", "msgSend", false)()
+	defer setFlags("variadicforwarder", "msgSend", false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "variadicforwarder")
 }
 
 // setFlags overrides the analyzer's flag-backed globals for a test and returns a
 // function that restores them.
-func setFlags(pkg, funcs string, pins bool) func() {
-	prevPkg, prevFuncs, prevPins := pkgPath, funcNames, targetPins
-	pkgPath, funcNames, targetPins = pkg, funcs, pins
-	return func() { pkgPath, funcNames, targetPins = prevPkg, prevFuncs, prevPins }
+func setFlags(pkg, funcs string, pins, pinner bool) func() {
+	prevPkg, prevFuncs, prevPins, prevPinner := pkgPath, funcNames, targetPins, requirePinner
+	pkgPath, funcNames, targetPins, requirePinner = pkg, funcs, pins, pinner
+	return func() {
+		pkgPath, funcNames, targetPins, requirePinner = prevPkg, prevFuncs, prevPins, prevPinner
+	}
 }
