@@ -54,6 +54,10 @@ positional Win64 convention).
 
 ### Typed wrappers with ffi-gen
 
+`ffi-gen` builds typed wrappers for a *specific* C API from a spec or a C header. For
+the generic positional `Call<N>` wrapper set — the one `ffi-eject -with-wrappers`
+emits for an ejected copy — see [Consuming ffi](#consuming-ffi) and `cmd/ffi-callgen`.
+
 Writing the array and mask by hand is easy to get wrong (a misplaced
 `math.Float32bits` or mask bit silently miscalls). `cmd/ffi-gen` generates typed
 wrappers from a small spec so callers pass real Go types:
@@ -125,6 +129,56 @@ correctness matters more than per-call cost, and for `Call`/`CallFloat` on the h
 path. Struct-by-value is
 amd64/arm64 only (every target here qualifies); the Go struct must carry the same
 field padding as the C struct, since neither purego nor ffi can verify it.
+
+## Consuming ffi
+
+Most consumers do **not** import `github.com/tmc/ffi`. They *eject* a copy of the
+bridge into their own package with `cmd/ffi-eject` and own it from there. That is the
+intended model, not a workaround: the consumer ends up with no dependency on this
+module at all, and — in the default `linkname` mode — only a stock, pinned purego.
+Seeing no `github.com/tmc/ffi` line in a consumer's `go.mod` is the design working.
+
+    go -C cmd/ffi-eject run . -mode linkname \
+      -src <path to this repo> -mod <consumer module dir> \
+      -o <consumer>/internal/ffi -pkg ffi \
+      -with-wrappers -callgen-config <consumer>/internal/ffi/patterns.json
+
+Note the `go -C cmd/ffi-eject` form. Each command here (`ffivet`, `ffi-eject`,
+`ffi-gen`, `ffi-callgen`) is its own nested module, so that `golang.org/x/tools` and
+other tool dependencies never reach consumers of the root module. A consequence worth
+stating plainly, because it is easy to trip over: **`go run ./cmd/ffi-eject` from the
+repository root does not work** — the root module does not contain that package. Use
+`go -C cmd/ffi-eject run . …` or `cd cmd/ffi-eject && go run . …`.
+
+### Modes
+
+- **`linkname`** (default) — the ejected bridge keeps its `//go:linkname` to purego's
+  trampoline, so the consumer still depends on an unmodified, exactly-pinned purego,
+  and gets the zero-alloc funnel plus the generated wrappers. Small footprint, no
+  vendored assembly, every architecture purego supports.
+- **`inline`** — additionally vendors purego's `syscallX` trampoline and dlfcn loader
+  with symbol prefixing, so the consumer has **no** purego dependency. Requires
+  `-prefix` (so the vendored globals cannot collide with a real purego in the same
+  binary) and is incompatible with `-with-register`. Darwin-proven; the emitted
+  linux/freebsd/netbsd loaders are there for build coverage and their coexistence is
+  not yet proven. Higher maintenance than `linkname`.
+
+### Generated wrappers
+
+`-with-wrappers` runs `cmd/ffi-callgen`, which generates typed `Call<N>` and
+`Call<N>Float<W>x<C>` wrappers from a pattern JSON, so callers pass real Go types
+instead of building a `[MaxArgs]uintptr` array and a float mask by hand. Each
+generated wrapper carries `//go:uintptrescapes`, so a Go pointer converted to
+`uintptr` **in the wrapper's own argument list** is pinned for the duration of the
+call and needs no separate guard from the caller. The lower-level `Call`/`CallFloat`
+do not pin — see [Keeping pointer arguments alive](#keeping-pointer-arguments-alive).
+
+### Checking an ejected copy
+
+Ejected code is a copy, so it can drift from this repository. `cmd/ffivet` (below) is
+the companion static check consumers run against their own call sites; it is
+installed from its own nested module and is designed to be run by a consumer that does
+not depend on ffi.
 
 ## How it works
 
