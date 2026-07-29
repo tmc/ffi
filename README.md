@@ -245,6 +245,15 @@ a Go pointer laundered into an `ffi` call without being kept alive across it:
     go install github.com/tmc/ffi/cmd/ffivet@latest
     go vet -vettool=$(which ffivet) ./...
 
+A bare post-call `runtime.KeepAlive` does **not** discharge a laundering: it stops
+reclamation but not movement, so it is unsound for any buffer escape analysis leaves
+on the stack. The analyzer cannot see escape-analysis results, so this is
+deliberately over-broad — it also flags heap-resident buffers whose `KeepAlive` is
+sufficient today. That is the intended trade: whether a buffer lands on the stack is
+a compiler decision that can change under an unrelated edit, so a rule that depends
+on it is not one you can apply by reading your own code. Pass `-require-pinner=false`
+to restore the older permissive behavior while converting existing call sites.
+
 It is order- and coverage-aware: a `runtime.KeepAlive` counts only when it appears
 *after* the call, a `runtime.Pinner.Pin` counts wherever it brackets the call, and
 when the laundered value is a plain variable the guard must name *that* variable —

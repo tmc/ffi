@@ -21,13 +21,11 @@
 // pointer arithmetic (unsafe.Add / unsafe.Slice over such a pointer), and through
 // a named type whose underlying type is uintptr.
 //
-// A laundering is accepted — not flagged — when either of two conditions holds:
-// the call target itself pins and the conversion is written directly as an
-// argument of the target call (see -target-pins), or a post-call keep-alive
-// covers it. The first fully discharges the obligation; a bare KeepAlive is
-// accepted because the analyzer cannot see escape-analysis results, but it
-// discharges only the liveness half — callers of movable (possibly stack-resident)
-// buffers should prefer Pinner even where ffivet is quiet.
+// A laundering is accepted — not flagged — when the call target itself pins and
+// the conversion is written directly as an argument of the target call (see
+// -target-pins), or when a runtime.Pinner brackets the call. A bare post-call
+// runtime.KeepAlive does not discharge it: KeepAlive stops reclamation but not
+// movement, so it is unsound for any buffer escape analysis leaves on the stack.
 //
 // A //go:uintptrescapes directive on the enclosing function discharges nothing:
 // the directive acts at calls TO the marked function — the compiler pins a
@@ -42,14 +40,18 @@
 // at the pinning target as a plain integer — nothing is pinned — so those shapes
 // still require a caller-side guard even under -target-pins.
 //
-// With -require-pinner (opt-in, default off) a bare KeepAlive no longer discharges
-// the obligation: a laundering covered only by KeepAlive is reported with a
-// distinct strict-mode message. The analyzer cannot see escape analysis, so strict
-// mode is over-broad by design — it also flags heap-resident buffers whose
-// KeepAlive is in fact sufficient — and is meant as an audit sweep ("show me every
-// laundering relying on KeepAlive"), not a CI gate. The movement hazard it polices
-// is demonstrated by the ffi package's noescape probe test: a stack copy relocates
-// a KeepAlive-guarded buffer and the laundered word goes stale.
+// A laundering covered only by KeepAlive is reported with a distinct message. The
+// analyzer cannot see escape-analysis results, so this is deliberately over-broad:
+// it also flags heap-resident buffers whose KeepAlive happens to be sufficient
+// today. That is the correct trade. Whether a buffer lands on the stack is a
+// compiler decision that can change under an unrelated edit, so a rule that
+// depends on it is not one a caller can apply by reading their own code. The
+// movement hazard is demonstrated by the ffi package's noescape probe test: a
+// stack copy relocates a KeepAlive-guarded buffer and the laundered word goes
+// stale.
+//
+// -require-pinner=false restores the older permissive behavior, for consumers
+// staging the conversion of existing call sites.
 //
 // The -pkg and -funcs flags retarget the check at an ejected copy of the funnel: a
 // downstream package may vendor the Call/CallFloat funnel under its own import path
@@ -91,22 +93,23 @@ const diagMsg = "Go pointer passed to ffi call as uintptr without keeping it ali
 	"the call (or use C-allocated memory); runtime.KeepAlive after the call guards " +
 	"liveness only, not movement"
 
-const strictDiagMsg = "Go pointer discharged only by runtime.KeepAlive; strict mode " +
-	"(-require-pinner) requires runtime.Pinner because KeepAlive guards liveness but " +
-	"not movement — a stack copy relocates the buffer and the laundered word goes stale"
+const strictDiagMsg = "Go pointer discharged only by runtime.KeepAlive; use " +
+	"runtime.Pinner, because KeepAlive guards liveness but not movement — a stack " +
+	"copy relocates the buffer and the laundered word goes stale " +
+	"(-require-pinner=false to accept KeepAlive during a migration)"
 
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
 // targetPins declares that the configured entry points themselves carry
 // //go:uintptrescapes (so they pin their own pointer arguments); it is false for
 // ffi.Call/CallFloat, which do not pin and require the caller to keep alive.
-// requirePinner is the opt-in strict mode: a bare runtime.KeepAlive no longer
-// discharges a laundering.
+// requirePinner rejects a bare runtime.KeepAlive as a discharge; it defaults on
+// and -require-pinner=false restores the older permissive behavior.
 var (
 	pkgPath       = defaultPkgPath
 	funcNames     = defaultFuncs
 	targetPins    = false
-	requirePinner = false
+	requirePinner = true
 )
 
 // analyzer is the ffivet Analyzer.
@@ -131,12 +134,12 @@ func newFlags() flag.FlagSet {
 		"treat the configured entry points as carrying //go:uintptrescapes (they pin "+
 			"a pointer converted to uintptr directly in a call argument); set when "+
 			"checking generated wrappers, leave off for the ffi.Call/CallFloat funnel")
-	fs.BoolVar(&requirePinner, "require-pinner", false,
-		"strict mode (opt-in): require runtime.Pinner, not a bare runtime.KeepAlive, "+
-			"to discharge a laundering — KeepAlive guards liveness but not movement, so "+
-			"it is unsound for a stack-resident buffer (a stack copy relocates it and "+
-			"the laundered word goes stale); over-broad by design, an audit sweep "+
-			"rather than a CI gate")
+	fs.BoolVar(&requirePinner, "require-pinner", true,
+		"require runtime.Pinner, not a bare runtime.KeepAlive, to discharge a "+
+			"laundering — KeepAlive guards liveness but not movement, so it is unsound "+
+			"for a stack-resident buffer (a stack copy relocates it and the laundered "+
+			"word goes stale); -require-pinner=false restores the older permissive "+
+			"behavior for a staged migration")
 	return *fs
 }
 

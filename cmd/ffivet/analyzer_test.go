@@ -6,7 +6,12 @@ import (
 	"golang.org/x/tools/go/analysis/analysistest"
 )
 
-func TestAnalyzer(t *testing.T) {
+// TestAnalyzerPermissive checks -require-pinner=false, the migration path that
+// still accepts a bare post-call runtime.KeepAlive as a discharge. Pinner is the
+// default; this exercises the escape hatch consumers use while converting existing
+// call sites, so the older behavior cannot rot.
+func TestAnalyzerPermissive(t *testing.T) {
+	defer setFlags(defaultPkgPath, defaultFuncs, false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "callsites")
 }
 

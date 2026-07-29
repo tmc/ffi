@@ -20,7 +20,7 @@ func Call1(a1 uintptr) uintptr { return a1 }
 // in default mode; flagged in strict mode (movement-unsound for a stack-resident
 // buffer).
 func keepAliveOnly(p *byte) {
-	u := uintptr(unsafe.Pointer(p)) // want `strict mode \(-require-pinner\) requires runtime.Pinner`
+	u := uintptr(unsafe.Pointer(p)) // want `discharged only by runtime.KeepAlive`
 	Call1(u)
 	runtime.KeepAlive(p)
 }
@@ -29,7 +29,7 @@ func keepAliveOnly(p *byte) {
 // strict mode.
 func deferKeepAliveOnly(p *byte) {
 	defer runtime.KeepAlive(p)
-	u := uintptr(unsafe.Pointer(p)) // want `strict mode \(-require-pinner\) requires runtime.Pinner`
+	u := uintptr(unsafe.Pointer(p)) // want `discharged only by runtime.KeepAlive`
 	Call1(u)
 }
 
