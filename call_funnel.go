@@ -57,8 +57,9 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // into C memory need no such care. The ffivet analyzer (cmd/ffivet) flags
 // launders with no guard at all.
 //
-// fn must be non-zero, args non-nil, n in [0, MaxArgs], and floatMask must not mark
-// a position beyond n; Call panics otherwise.
+// fn must be non-zero, args non-nil, n in [0, MaxArgs], floatMask must not mark a
+// position beyond n, and floatMask must not mark more than 8 positions (the width of
+// the floating-point register file on these ABIs); Call panics otherwise.
 func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr) {
 	r1, r2, r3, _ = route(fn, n, args, floatMask)
 	return

@@ -18,6 +18,7 @@ func TestCall_Validation(t *testing.T) {
 		{"negative n", func() { Call(1, -1, &args, 0) }},
 		{"n too large", func() { Call(1, MaxArgs+1, &args, 0) }},
 		{"floatMask beyond n", func() { Call(1, 2, &args, 1<<4) }},
+		{"more than 8 floats", func() { Call(1, 9, &args, 0x1FF) }},
 		{"CallFloat zero fn", func() { CallFloat(0, 1, &args, 0) }},
 		{"CallFloat nil args", func() { CallFloat(1, 1, nil, 0) }},
 	}
