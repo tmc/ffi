@@ -40,6 +40,15 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 
 	// churn does several flat nested ffi calls to recycle dispatch buffers.
 	churn := func(level int) {
+		// scratch is written by C through a laundered uintptr and this test grows
+		// the stack deliberately, so it must be pinned rather than kept alive:
+		// KeepAlive stops reclamation but not movement (see noescape_probe_test.go).
+		// Pinned in the closure, where the laundering is, so the guard is visible at
+		// the call.
+		var pin runtime.Pinner
+		pin.Pin(&scratch)
+		defer pin.Unpin()
+
 		for i := int64(0); i < 8; i++ {
 			var a [MaxArgs]uintptr
 			a[0] = uintptr(unsafe.Pointer(&scratch))
@@ -49,7 +58,6 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 				t.Errorf("level %d nested store %d: scratch=%d want %d", level, i, scratch, want)
 			}
 		}
-		runtime.KeepAlive(&scratch)
 	}
 
 	var nest func(level int)
@@ -58,6 +66,12 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 		// callback (churn + deeper recursion) runs.
 		sentinel := int64(0x1000000000000000) | int64(level)
 		cell := sentinel
+
+		// cell lives in this recursion frame, which the deeper levels push further
+		// down the stack, so pin it for the duration of the roundtrip.
+		var cellPin runtime.Pinner
+		cellPin.Pin(&cell)
+		defer cellPin.Unpin()
 
 		callback := func() {
 			churn(level)
@@ -71,7 +85,6 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 		args[0] = cb
 		args[1] = uintptr(unsafe.Pointer(&cell))
 		r1, _, _ := Call(roundtrip, 2, &args, 0)
-		runtime.KeepAlive(&cell)
 
 		if int64(r1) != sentinel {
 			t.Fatalf("level %d: outer pointer read back as %#x, want %#x: a nested "+

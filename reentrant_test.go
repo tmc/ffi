@@ -56,7 +56,19 @@ func TestDispatchReentrantSmoke(t *testing.T) {
 	outer := int64(0x5152535455565758)
 	var scratch int64
 
+	// Both cells are written by C through a laundered uintptr, so they must be
+	// pinned, not merely kept alive: KeepAlive stops reclamation but not movement,
+	// and the callback below grows the stack (see noescape_probe_test.go). Each is
+	// pinned in the scope that launders it, so the guard is visible at the call.
+	var pin runtime.Pinner
+	pin.Pin(&outer)
+	defer pin.Unpin()
+
 	callback := func() {
+		var sp runtime.Pinner
+		sp.Pin(&scratch)
+		defer sp.Unpin()
+
 		// Several nested Go->C dispatches, each writing a pointer arg. This is the
 		// churn that would recycle a shared dispatch buffer while the outer roundtrip
 		// call's frame is still live on the C stack above us.
@@ -69,7 +81,6 @@ func TestDispatchReentrantSmoke(t *testing.T) {
 				t.Errorf("nested store %d wrote %d", i, scratch)
 			}
 		}
-		runtime.KeepAlive(&scratch)
 	}
 	cb := NewCallback(callback)
 
@@ -77,7 +88,6 @@ func TestDispatchReentrantSmoke(t *testing.T) {
 	args[0] = cb
 	args[1] = uintptr(unsafe.Pointer(&outer))
 	r1, _, _ := Call(roundtrip, 2, &args, 0)
-	runtime.KeepAlive(&outer)
 
 	if int64(r1) != 0x5152535455565758 {
 		t.Fatalf("outer pointer read back as %#x, want %#x: a nested reentrant dispatch "+
