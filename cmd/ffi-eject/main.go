@@ -1,7 +1,9 @@
 // ffi-eject copies tmc/ffi's zero-alloc C-call bridge into a consumer's
 // internal/ffi package, so the consumer owns a local copy with no direct
-// github.com/tmc/ffi dependency. It is the consumer-facing counterpart to
-// cmd/ffi-vendor (which is a maintainer tool that vendors purego INTO ffi).
+// github.com/tmc/ffi dependency. It is the consumer-facing direction of the
+// source rewriting in internal/vendorcore; the maintainer-facing direction
+// (vendoring purego's trampoline INTO ffi) has not landed on main and lives on
+// the spike/vendor-purego branch.
 //
 // Two modes select how the ejected code reaches purego's trampoline:
 //
@@ -12,7 +14,9 @@
 //
 //   - inline: additionally eject purego's syscallX trampoline asm + dlfcn loader
 //     with symbol prefixing, so the consumer has NO purego dependency at all.
-//     Darwin-proven; higher maintenance. (Not yet implemented — see run.)
+//     Requires -prefix; incompatible with -with-register. Darwin-proven; the
+//     emitted linux/freebsd/netbsd loaders are for build coverage and their
+//     coexistence is not yet proven. Higher maintenance than linkname.
 //
 // Usage:
 //

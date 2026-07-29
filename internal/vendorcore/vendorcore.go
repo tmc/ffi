@@ -6,9 +6,11 @@
 // //go:cgo_import_dynamic special case, the SPDX-preamble stripper, and the
 // syscallX trampoline slicer.
 //
-// These are pure text transforms with no ffi/purego imports, so both
-// cmd/ffi-vendor (purego trampoline -> ffi) and cmd/ffi-eject (ffi bridge -> a
-// consumer's internal/ffi) can rewrite generated asm and Go identically.
+// These are pure text transforms with no ffi/purego imports, so the same rewriting
+// serves both directions identically. Only one of them ships here: cmd/ffi-eject
+// (ffi bridge -> a consumer's internal/ffi). The other direction, vendoring the
+// purego trampoline INTO ffi, has not landed on main — it lives on the
+// spike/vendor-purego branch as cmd/ffi-vendor.
 package vendorcore
 
 import (
