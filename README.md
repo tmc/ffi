@@ -163,6 +163,20 @@ repository root does not work** — the root module does not contain that packag
   linux/freebsd/netbsd loaders are there for build coverage and their coexistence is
   not yet proven. Higher maintenance than `linkname`.
 
+### What gets ejected
+
+The default set is the call bridge only: the funnel, the dispatch seam, the
+windows/amd64 path, a version-pinned `go.mod` fragment, and the ABI-guard tests. Two
+tiers are opt-in, because most consumers do not use them:
+
+- **`-with-loader`** adds `Open`/`Sym`/`Close`. Consumers typically resolve symbols
+  with `purego.Dlopen`/`purego.Dlsym` directly and never call these, so ejecting them
+  by default left a loader in the consumer's tree that nothing referenced. `inline`
+  mode ignores this flag — its zero-dependency goal requires the dlfcn loader it emits
+  itself, so it always has one.
+- **`-with-register`** adds the reflection tier (`Register`, `RegisterLib`,
+  `NewCallback`), which keeps a real purego import and so cannot be zero-dep.
+
 ### Generated wrappers
 
 `-with-wrappers` runs `cmd/ffi-callgen`, which generates typed `Call<N>` and

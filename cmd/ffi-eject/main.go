@@ -18,11 +18,16 @@
 //     emitted linux/freebsd/netbsd loaders are for build coverage and their
 //     coexistence is not yet proven. Higher maintenance than linkname.
 //
+// The ejected set is the call bridge only. Open/Sym/Close are opt-in via
+// -with-loader (linkname mode), because consumers typically resolve symbols with
+// purego.Dlopen/Dlsym and never call them; the reflection tier is opt-in via
+// -with-register on the same principle.
+//
 // Usage:
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
-//	          [-with-register] [-purego-version <ver>] [-n]
+//	          [-with-loader] [-with-register] [-purego-version <ver>] [-n]
 package main
 
 import (
@@ -46,6 +51,7 @@ func main() {
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
+	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
 	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
 	flag.BoolVar(&opt.dryRun, "n", false, "print the file plan without writing anything")
 	flag.Parse()
@@ -71,6 +77,7 @@ type options struct {
 	puregoVersion string
 	withWrappers  bool
 	callgenConfig string
+	withLoader    bool
 	withRegister  bool
 	dryRun        bool
 }
@@ -94,6 +101,11 @@ func (o *options) validate() error {
 	}
 	if o.mode == "inline" && o.withRegister {
 		return fmt.Errorf("-with-register is incompatible with -mode=inline zero-dep output")
+	}
+	if o.withLoader && o.mode == "inline" {
+		// Inline mode emits its own dlfcn-backed Open/Sym/Close; copying ffi's
+		// purego-free loader on top of it would redeclare all three.
+		return fmt.Errorf("-with-loader only applies to -mode=linkname; inline mode always emits a loader")
 	}
 	if o.callgenConfig != "" && !o.withWrappers {
 		return fmt.Errorf("-callgen-config requires -with-wrappers")

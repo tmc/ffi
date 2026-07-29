@@ -44,6 +44,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/ebitengine/purego"
+
 	"example.com/ejecttest/internal/ffi"
 )
 
@@ -61,11 +63,13 @@ func TestEjectedPowf(t *testing.T) {
 	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
-	h, err := ffi.Open(lib)
+	// Resolve with purego directly: the default eject does not include the
+	// Open/Sym/Close tier (see -with-loader), and this is how consumers load.
+	h, err := purego.Dlopen(lib, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fn, err := ffi.Sym(h, "wrap_powf")
+	fn, err := purego.Dlsym(h, "wrap_powf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,5 +345,47 @@ func writeFile(t *testing.T, name, content string) {
 	}
 	if err := os.WriteFile(name, []byte(content), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestLoaderTierIsOptIn pins the default file set: the Open/Sym/Close loader is
+// ejected only with -with-loader, so a consumer that resolves symbols through
+// purego does not carry a loader it never calls.
+func TestLoaderTierIsOptIn(t *testing.T) {
+	repo := repoRoot(t)
+	base := options{src: repo, mod: repo, pkg: "ffi", mode: "linkname", puregoVersion: "v0.11.0-alpha.6"}
+
+	names := func(o options) map[string]bool {
+		o.out = filepath.Join(t.TempDir(), "internal", "ffi")
+		plan, err := planLinkname(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]bool)
+		for _, f := range plan {
+			got[f.name] = true
+		}
+		return got
+	}
+
+	def := names(base)
+	withLoader := base
+	withLoader.withLoader = true
+	opt := names(withLoader)
+
+	for _, f := range loaderFiles {
+		if def[f] {
+			t.Errorf("default plan contains %s; loader must be opt-in", f)
+		}
+		if !opt[f] {
+			t.Errorf("-with-loader plan is missing %s", f)
+		}
+	}
+	// The ABI guard must build without the loader — that was the coupling
+	// -with-loader exposed.
+	for _, f := range []string{"abi_guard_ejected_test.go", "abi_guard_ejected_unix_test.go"} {
+		if !def[f] {
+			t.Errorf("default plan is missing %s", f)
+		}
 	}
 }
