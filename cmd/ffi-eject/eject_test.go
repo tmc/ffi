@@ -506,6 +506,75 @@ func TestVerifyDetectsDrift(t *testing.T) {
 	}
 }
 
+// TestVerifyDetectsStaleEjectedFile checks the case a real re-eject of mlx-go
+// surfaced: a tier goes opt-in, so ffi-eject stops planning files it wrote under
+// the previous plan. Nothing deletes them — writePlan only writes — and they
+// linger as dead code that still looks generated. mlx-go's open_unix.go and
+// open_windows.go were exactly this after -with-loader became opt-in.
+//
+// The provenance banner is what separates a stale generated file from the
+// consumer's own code sitting in the same package, so the two are asserted
+// together: same directory, same extension, opposite verdicts.
+func TestVerifyDetectsStaleEjectedFile(t *testing.T) {
+	repo := repoRoot(t)
+	out := filepath.Join(t.TempDir(), "internal", "ffi")
+
+	// Eject WITH the loader, then verify against a plan WITHOUT it — the exact
+	// transition, rather than a hand-placed file pretending to be one.
+	withLoader := options{
+		src: repo, mod: repo, pkg: "ffi", mode: "linkname",
+		puregoVersion: "v0.11.0-alpha.6", out: out, withLoader: true,
+	}
+	plan, err := planLinkname(withLoader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePlan(withLoader, plan); err != nil {
+		t.Fatal(err)
+	}
+
+	noLoader := withLoader
+	noLoader.withLoader = false
+	narrowed, err := planLinkname(noLoader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-eject under the narrowed plan, which is what a consumer actually does.
+	// writePlan only writes, so the loader files survive it — that is the bug.
+	if err := writePlan(noLoader, narrowed); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range loaderFiles {
+		if _, statErr := os.Stat(filepath.Join(out, f)); statErr != nil {
+			t.Fatalf("%s should still be on disk after a narrowed re-eject: %v", f, statErr)
+		}
+	}
+
+	// The consumer's own file is the negative case: unplanned like the stale ones,
+	// but with no banner, so it must be reported as extra rather than failing.
+	writeFile(t, filepath.Join(out, "consumer.go"), "package ffi\n\nfunc Local() {}\n")
+
+	err = verifyPlan(noLoader, narrowed)
+	if err == nil {
+		t.Fatal("stale loader files left by the previous plan were not reported as drift")
+	}
+	if !strings.Contains(err.Error(), "drifted") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Deleting only the stale files clears it — proving consumer.go was never the
+	// thing failing the check.
+	for _, f := range loaderFiles {
+		if err := os.Remove(filepath.Join(out, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verifyPlan(noLoader, narrowed); err != nil {
+		t.Fatalf("after deleting the stale files, verify should pass: %v", err)
+	}
+}
+
 // TestConformanceTiersMatchEjectedSet checks that the emitted conformance suite
 // never tests a tier the eject omitted. A suite covering an absent tier does not
 // report drift, it fails to compile.
