@@ -47,6 +47,12 @@ result := math.Float32frombits(uint32(rf1)) // 1024
 Unix, `LoadLibrary`/`GetProcAddress` on Windows) so the same code loads symbols on
 every platform. You can still use purego's loader directly on Unix if you prefer.
 
+`Close` invalidates every address `Sym` resolved from that handle. `Call` cannot
+detect it — a stale address is non-zero, so it is called like any other and the
+process jumps into memory it no longer owns, with no Go-level diagnostic. Unload a
+library only when no call through it can still happen. Most programs load once and
+never close, which is why this is a documented contract rather than a check.
+
 Use `CallFloat` for float-returning functions and `Call` for integer-returning
 ones. Both take arguments positionally in a fixed array with a float-position mask,
 which is the single shape that expresses every supported ABI (including the

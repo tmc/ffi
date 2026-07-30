@@ -28,7 +28,7 @@
 //     runtime/fakecgo thread bootstrap behind runtime.cgocall differs.
 //
 // Neither symbol carries a compatibility guarantee. This package is pinned to an
-// exact purego version and guarded by abi_guard_test.go, which fails loudly if the
+// exact purego version and guarded by ffitest/abi_guard_test.go, which fails loudly if the
 // syscallArgs layout or trampoline contract drifts. windows/amd64 uses no linkname
 // and has no purego coupling: syscall.SyscallN is the sanctioned path there, and
 // the Go runtime mirrors the first argument slots into the vector registers.
@@ -39,6 +39,12 @@
 // ([purego.Dlopen], [purego.Dlsym]). purego's Dlopen/Dlsym are not available on
 // Windows; use syscall.LoadLibrary and syscall.GetProcAddress (or
 // golang.org/x/sys/windows) there. Pass the resolved function pointer to [Call].
+//
+// A resolved function pointer is only as good as the library that backs it.
+// Unloading the library — [Close], purego.Dlclose, FreeLibrary — leaves every
+// address resolved from it dangling, and [Call] cannot tell: a stale address is
+// non-zero, so it is called like any other and the process jumps into memory it
+// no longer owns. Unload only when no call through the library can still happen.
 //
 // # Limits
 //

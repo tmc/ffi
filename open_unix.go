@@ -21,7 +21,12 @@ func Sym(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }
 
-// Close releases a handle returned by [Open].
+// Close releases a handle returned by [Open]. Every address [Sym] resolved from
+// that handle becomes dangling: the library may be unmapped, and a later [Call]
+// through such an address jumps into memory the process no longer owns. Nothing
+// catches that — a stale address is non-zero, so validateCall accepts it, and the
+// result is a crash with no Go-level diagnostic. The caller must ensure no call
+// through a symbol of this handle is in flight or still to come.
 func Close(handle uintptr) error {
 	return purego.Dlclose(handle)
 }
