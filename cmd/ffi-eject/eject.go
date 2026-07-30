@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 
 	"github.com/tmc/ffi/internal/vendorcore"
@@ -238,6 +239,7 @@ func stamp(o options, ffiVersion, puregoVersion string) string {
 	b.WriteString("//\n")
 	fmt.Fprintf(&b, "// tmc/ffi:    %s\n", ffiVersion)
 	fmt.Fprintf(&b, "// purego:     %s\n", puregoVersion)
+	fmt.Fprintf(&b, "// ffi-eject:  %s\n", toolVersion())
 	fmt.Fprintf(&b, "// regenerate: %s\n", regenCommand(o))
 	b.WriteString("//\n")
 	b.WriteString("// Local edits are lost on the next eject. Check this copy against upstream\n")
@@ -250,7 +252,7 @@ func stamp(o options, ffiVersion, puregoVersion string) string {
 // flags that change the emitted files appear; -src and -mod are resolution inputs
 // that vary by checkout, and -n would defeat the purpose.
 func regenCommand(o options) string {
-	args := []string{"ffi-eject", "-o " + o.out, "-pkg " + o.pkg}
+	args := []string{"ffi-eject", "-o " + relToMod(o, o.out), "-pkg " + o.pkg}
 	if o.mode != "linkname" {
 		args = append(args, "-mode "+o.mode)
 	}
@@ -260,7 +262,7 @@ func regenCommand(o options) string {
 	if o.withWrappers {
 		args = append(args, "-with-wrappers")
 		if o.callgenConfig != "" {
-			args = append(args, "-callgen-config "+o.callgenConfig)
+			args = append(args, "-callgen-config "+relToMod(o, o.callgenConfig))
 		}
 	}
 	if o.withLoader {
@@ -275,13 +277,87 @@ func regenCommand(o options) string {
 	return strings.Join(args, " ")
 }
 
-// resolveFFIVersion reports the module version of the tmc/ffi being ejected. An
-// eject from a local -src directory has no module version to report; that is a
-// normal way to run the tool, so it degrades to a placeholder rather than failing
-// the run.
+// toolVersion reports the revision ffi-eject itself was built from, read from the
+// binary's own build info rather than from the filesystem. It answers a different
+// question than the tmc/ffi line above: that one names the source these files were
+// copied from, this one names the tool that emitted the generated ones — the ABI
+// guard, the wrappers, this banner. The two diverge whenever -src points at a
+// checkout other than the one the tool was built from, which is exactly when a
+// reader needs to know.
+func toolVersion() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "(unknown)"
+	}
+	var rev, modified string
+	for _, s := range bi.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			modified = s.Value
+		}
+	}
+	if rev == "" {
+		// go test binaries and builds with -buildvcs=false carry no stamp.
+		return "(unstamped)"
+	}
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if modified == "true" {
+		return rev + "-dirty"
+	}
+	return rev
+}
+
+// gitDescribe names the commit in dir, with -dirty appended when the checkout has
+// uncommitted changes. The dirty marker is the load-bearing part: an eject from a
+// modified tree is not reproducible from the named commit, and the banner has to say
+// so rather than imply a clean provenance it cannot support. Returns "" when dir is
+// not a git checkout or git is unavailable, which is not an error — ejecting from a
+// tarball is legitimate.
+func gitDescribe(dir string) string {
+	cmd := exec.Command("git", "describe", "--tags", "--always", "--dirty", "--abbrev=12")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// relToMod rewrites an absolute path into one relative to the consumer module root,
+// so the regenerate line in the banner is a command any checkout can run from its
+// own module root rather than a transcript of one machine's filesystem. A path
+// outside the module, or an unresolvable one, is left alone: a wrong relative path
+// is worse than an honest absolute one.
+func relToMod(o options, path string) string {
+	if o.mod == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	root, err := filepath.Abs(o.mod)
+	if err != nil {
+		return path
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return rel
+}
+
+// resolveFFIVersion reports the version of the tmc/ffi being ejected. It is the
+// banner's answer to "what is this a copy of", so it has to name something a reader
+// can check out. An eject from a local -src directory has no module version, but it
+// almost always has a git checkout, and git describe names the commit; recording the
+// directory path instead would say only which machine ran the tool.
 func resolveFFIVersion(o options) string {
 	if o.src != "" {
-		return "(local " + filepath.Clean(o.src) + ")"
+		if v := gitDescribe(o.src); v != "" {
+			return v
+		}
+		return "(local, no git revision)"
 	}
 	v, err := goListModuleVersion(o.mod, "github.com/tmc/ffi")
 	if err != nil || v == "" {
