@@ -10,7 +10,7 @@
 // runtime.KeepAlive after the call prevents reclamation but NOT movement, so it
 // is sufficient only for objects that are already heap-resident — a stack-
 // resident object moves with its goroutine stack and the laundered word goes
-// stale (see noescape_probe_test.go in the ffi package). C-allocated memory
+// stale (see noescape_probe_test.go in the ffitest package). C-allocated memory
 // needs no guard.
 //
 // ffivet reports a Go pointer laundered into an ffi call when nothing keeps it
@@ -46,7 +46,7 @@
 // today. That is the correct trade. Whether a buffer lands on the stack is a
 // compiler decision that can change under an unrelated edit, so a rule that
 // depends on it is not one a caller can apply by reading their own code. The
-// movement hazard is demonstrated by the ffi package's noescape probe test: a
+// movement hazard is demonstrated by the ffitest package's noescape probe test: a
 // stack copy relocates a KeepAlive-guarded buffer and the laundered word goes
 // stale.
 //

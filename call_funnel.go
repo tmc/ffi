@@ -53,7 +53,8 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // [runtime.KeepAlive] after the call is NOT sufficient by itself: it prevents
 // reclamation but not movement, and a stack-resident x moves whenever the
 // goroutine stack grows or the GC relocates it, leaving the C function writing
-// through the stale address (noescape_probe_test.go demonstrates this). Pointers
+// through the stale address (ffitest/noescape_probe_test.go demonstrates this).
+// Pointers
 // into C memory need no such care. The ffivet analyzer (cmd/ffivet) flags
 // launders with no guard at all.
 //
