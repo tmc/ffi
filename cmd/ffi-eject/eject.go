@@ -318,13 +318,36 @@ func toolVersion() string {
 // not a git checkout or git is unavailable, which is not an error — ejecting from a
 // tarball is legitimate.
 func gitDescribe(dir string) string {
-	cmd := exec.Command("git", "describe", "--tags", "--always", "--dirty", "--abbrev=12")
+	cmd := exec.Command("git", "describe", "--tags", "--always", "--abbrev=12")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	rev := strings.TrimSpace(string(out))
+	if rev == "" {
+		return ""
+	}
+	if gitDirty(dir) {
+		rev += "-dirty"
+	}
+	return rev
+}
+
+// gitDirty reports whether dir has any uncommitted state, untracked files included.
+// That is wider than git describe --dirty, which consults only the index, and it
+// matches what the Go toolchain stamps into build info — so the two revision lines in
+// the banner agree on what dirty means. The wider definition is also the right one
+// here: an untracked file in the source tree can change what the tool emits, so a
+// reader cannot assume the named commit reproduces this output.
+func gitDirty(dir string) bool {
+	cmd := exec.Command("git", "status", "--porcelain")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return len(bytes.TrimSpace(out)) > 0
 }
 
 // relToMod rewrites an absolute path into one relative to the consumer module root,
