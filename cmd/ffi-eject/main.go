@@ -29,12 +29,18 @@
 // purego.Dlopen/Dlsym and never call them; the reflection tier is opt-in via
 // -with-register on the same principle.
 //
+// Every copied file carries a provenance banner naming the tmc/ffi and purego
+// versions it was cut against and the command that regenerates it. Re-running that
+// command with -verify compares the directory against upstream and exits non-zero
+// on drift, which is the half the conformance suite cannot cover: a local edit that
+// still passes the tests, and files upstream added after the eject.
+//
 // Usage:
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
 //	          [-with-loader] [-with-register] [-with-conformance=false]
-//	          [-purego-version <ver>] [-n]
+//	          [-purego-version <ver>] [-n] [-verify]
 package main
 
 import (
@@ -65,6 +71,10 @@ func main() {
 	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
 	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
 	flag.BoolVar(&opt.dryRun, "n", false, "print the file plan without writing anything")
+	flag.BoolVar(&opt.verify, "verify", false,
+		"check an existing ejected directory against upstream instead of writing: "+
+			"report files that differ or are missing and exit non-zero, so a consumer "+
+			"can gate CI on the copy staying in sync")
 	flag.Parse()
 
 	if err := opt.validate(); err != nil {
@@ -92,6 +102,7 @@ type options struct {
 	withConformance bool
 	withRegister    bool
 	dryRun          bool
+	verify          bool
 }
 
 func (o *options) validate() error {
@@ -121,6 +132,11 @@ func (o *options) validate() error {
 	}
 	if o.callgenConfig != "" && !o.withWrappers {
 		return fmt.Errorf("-callgen-config requires -with-wrappers")
+	}
+	if o.verify && o.dryRun {
+		// Both suppress the write, but -n prints what would be written and -verify
+		// compares against what is there; running them together says nothing.
+		return fmt.Errorf("-verify and -n are mutually exclusive")
 	}
 	return nil
 }
