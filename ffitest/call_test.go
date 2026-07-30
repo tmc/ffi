@@ -1,10 +1,12 @@
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"math"
 	"testing"
+
+	"github.com/tmc/ffi"
 )
 
 // srcImix4f returns an int64 (in the integer lane) from 4 ints + 1 trailing float,
@@ -19,13 +21,13 @@ int64_t imix4f(int64_t a1,int64_t a2,int64_t a3,int64_t a4,float f1){
 // purego.SyscallN cannot express — through the portable Call entry point.
 func TestCall_MixedIntFloat(t *testing.T) {
 	fn := buildSym(t, srcImix4f, "imix4f")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0], args[1], args[2], args[3] = 1, 2, 3, 4
 	args[4] = uintptr(math.Float32bits(0.5))
 	// imix4f(1,2,3,4,0.5) = 1 + 20 + 300 + 4000 + 5000 = 9321
-	r1, _, _ := Call(fn, 5, &args, 1<<4)
+	r1, _, _ := ffi.Call(fn, 5, &args, 1<<4)
 	if int64(r1) != 9321 {
-		t.Fatalf("Call imix4f = %d, want 9321 (mixed int/float ABI wrong)", int64(r1))
+		t.Fatalf("ffi.Call imix4f = %d, want 9321 (mixed int/float ABI wrong)", int64(r1))
 	}
 }
 
@@ -38,15 +40,15 @@ func TestCall_Interleaved(t *testing.T) {
 int64_t ifif(int64_t a, float b, int64_t c, float d){
     return a + (int64_t)b*10 + c*100 + (int64_t)d*1000;
 }`, "ifif")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0] = 1
 	args[1] = uintptr(math.Float32bits(2))
 	args[2] = 3
 	args[3] = uintptr(math.Float32bits(4))
 	// ifif(1,2,3,4) = 1 + 20 + 300 + 4000 = 4321; positions 1 and 3 are floats.
-	r1, _, _ := Call(fn, 4, &args, 1<<1|1<<3)
+	r1, _, _ := ffi.Call(fn, 4, &args, 1<<1|1<<3)
 	if int64(r1) != 4321 {
-		t.Fatalf("Call ifif = %d, want 4321 (interleaved int/float ABI wrong)", int64(r1))
+		t.Fatalf("ffi.Call ifif = %d, want 4321 (interleaved int/float ABI wrong)", int64(r1))
 	}
 }
 
@@ -55,13 +57,13 @@ func TestCallFloat_Double(t *testing.T) {
 	fn := buildSym(t, `
 #include <stdint.h>
 double retmix(int64_t a1, int64_t a2, double f1){ return (double)(a1 + a2) + f1; }`, "retmix")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0], args[1] = 10, 20
 	args[2] = uintptr(math.Float64bits(2.5))
 	// retmix(10,20,2.5) = 32.5
-	_, rf1 := CallFloat(fn, 3, &args, 1<<2)
+	_, rf1 := ffi.CallFloat(fn, 3, &args, 1<<2)
 	if got := math.Float64frombits(uint64(rf1)); got != 32.5 {
-		t.Fatalf("CallFloat retmix = %v, want 32.5", got)
+		t.Fatalf("ffi.CallFloat retmix = %v, want 32.5", got)
 	}
 }
 
@@ -70,13 +72,13 @@ double retmix(int64_t a1, int64_t a2, double f1){ return (double)(a1 + a2) + f1;
 func TestCallFloat_Float32(t *testing.T) {
 	fn := buildSym(t, `#include <stdint.h>
 float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0] = 6
 	args[1] = uintptr(math.Float32bits(7))
 	// scaleif(6, 7) = 42
-	_, rf1 := CallFloat(fn, 2, &args, 1<<1)
+	_, rf1 := ffi.CallFloat(fn, 2, &args, 1<<1)
 	if got := math.Float32frombits(uint32(rf1)); got != 42 {
-		t.Fatalf("CallFloat scaleif = %v, want 42", got)
+		t.Fatalf("ffi.CallFloat scaleif = %v, want 42", got)
 	}
 }
 
@@ -85,9 +87,9 @@ float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
 func TestCall_AllocBudget(t *testing.T) {
 	fn := buildSym(t, `#include <stdint.h>
 int64_t addi(int64_t a, int64_t b){ return a + b; }`, "addi")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0], args[1] = 2, 3
-	if allocs := testing.AllocsPerRun(1000, func() { Call(fn, 2, &args, 0) }); allocs != 0 {
-		t.Fatalf("Call = %v allocs/op, want 0", allocs)
+	if allocs := testing.AllocsPerRun(1000, func() { ffi.Call(fn, 2, &args, 0) }); allocs != 0 {
+		t.Fatalf("ffi.Call = %v allocs/op, want 0", allocs)
 	}
 }

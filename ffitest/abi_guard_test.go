@@ -7,7 +7,7 @@
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"os"
@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/tmc/ffi"
 )
 
 // buildSym compiles the C source in code, loads it, and resolves sym, returning
@@ -38,11 +40,11 @@ func buildSym(tb testing.TB, code, sym string) uintptr {
 	if out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
 		tb.Fatalf("cc: %v\n%s", err, out)
 	}
-	h, err := Open(lib)
+	h, err := ffi.Open(lib)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	fn, err := Sym(h, sym)
+	fn, err := ffi.Sym(h, sym)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -65,11 +67,11 @@ int64_t sum15(int64_t a1,int64_t a2,int64_t a3,int64_t a4,int64_t a5,
 func TestABIReuse(t *testing.T) {
 	fn := buildSym(t, srcSum15, "sum15")
 	for i := 0; i < 2; i++ {
-		var args [MaxArgs]uintptr
+		var args [ffi.MaxArgs]uintptr
 		for k := 0; k < 15; k++ {
 			args[k] = uintptr(k + 1) // 1..15, sum = 120
 		}
-		r1, _, _ := Call(fn, 15, &args, 0)
+		r1, _, _ := ffi.Call(fn, 15, &args, 0)
 		if int64(r1) != 120 {
 			t.Fatalf("iter %d: sum15 = %d, want 120 (pool recycle or layout drift)", i, int64(r1))
 		}
@@ -80,12 +82,12 @@ func TestABIReuse(t *testing.T) {
 // allocation after warmup.
 func TestABIAllocBudget(t *testing.T) {
 	fn := buildSym(t, srcSum15, "sum15")
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0] = 1
 	allocs := testing.AllocsPerRun(1000, func() {
-		Call(fn, 15, &args, 0)
+		ffi.Call(fn, 15, &args, 0)
 	})
 	if allocs != 0 {
-		t.Fatalf("Call = %v allocs/op, want 0", allocs)
+		t.Fatalf("ffi.Call = %v allocs/op, want 0", allocs)
 	}
 }

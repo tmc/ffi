@@ -17,12 +17,14 @@
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	"github.com/tmc/ffi"
 )
 
 // srcReentrant defines:
@@ -73,21 +75,21 @@ func TestDispatchReentrantSmoke(t *testing.T) {
 		// churn that would recycle a shared dispatch buffer while the outer roundtrip
 		// call's frame is still live on the C stack above us.
 		for i := int64(0); i < 8; i++ {
-			var a [MaxArgs]uintptr
+			var a [ffi.MaxArgs]uintptr
 			a[0] = uintptr(unsafe.Pointer(&scratch))
 			a[1] = uintptr(i + 1)
-			Call(store, 2, &a, 0)
+			ffi.Call(store, 2, &a, 0)
 			if scratch != i+1 {
 				t.Errorf("nested store %d wrote %d", i, scratch)
 			}
 		}
 	}
-	cb := NewCallback(callback)
+	cb := ffi.NewCallback(callback)
 
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0] = cb
 	args[1] = uintptr(unsafe.Pointer(&outer))
-	r1, _, _ := Call(roundtrip, 2, &args, 0)
+	r1, _, _ := ffi.Call(roundtrip, 2, &args, 0)
 
 	if int64(r1) != 0x5152535455565758 {
 		t.Fatalf("outer pointer read back as %#x, want %#x: a nested reentrant dispatch "+

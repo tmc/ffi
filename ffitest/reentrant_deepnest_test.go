@@ -18,12 +18,14 @@
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	"github.com/tmc/ffi"
 )
 
 // TestDeepNestReentrancyRepro recursively nests roundtrip to depth 6. At each level,
@@ -50,10 +52,10 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 		defer pin.Unpin()
 
 		for i := int64(0); i < 8; i++ {
-			var a [MaxArgs]uintptr
+			var a [ffi.MaxArgs]uintptr
 			a[0] = uintptr(unsafe.Pointer(&scratch))
 			a[1] = uintptr(int64(level)*1000 + i + 1)
-			Call(store, 2, &a, 0)
+			ffi.Call(store, 2, &a, 0)
 			if want := int64(level)*1000 + i + 1; scratch != want {
 				t.Errorf("level %d nested store %d: scratch=%d want %d", level, i, scratch, want)
 			}
@@ -79,12 +81,12 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 				nest(level - 1)
 			}
 		}
-		cb := NewCallback(callback)
+		cb := ffi.NewCallback(callback)
 
-		var args [MaxArgs]uintptr
+		var args [ffi.MaxArgs]uintptr
 		args[0] = cb
 		args[1] = uintptr(unsafe.Pointer(&cell))
-		r1, _, _ := Call(roundtrip, 2, &args, 0)
+		r1, _, _ := ffi.Call(roundtrip, 2, &args, 0)
 
 		if int64(r1) != sentinel {
 			t.Fatalf("level %d: outer pointer read back as %#x, want %#x: a nested "+
@@ -130,11 +132,11 @@ func TestDeepNestPreGrown(t *testing.T) {
 				nest(level - 1)
 			}
 		}
-		cb := NewCallback(callback)
-		var args [MaxArgs]uintptr
+		cb := ffi.NewCallback(callback)
+		var args [ffi.MaxArgs]uintptr
 		args[0] = cb
 		args[1] = uintptr(unsafe.Pointer(cell))
-		r1, _, _ := Call(roundtrip, 2, &args, 0)
+		r1, _, _ := ffi.Call(roundtrip, 2, &args, 0)
 		runtime.KeepAlive(cell)
 		if int64(r1) != sentinel {
 			t.Fatalf("level %d: read back %#x want %#x", level, uint64(r1), uint64(sentinel))

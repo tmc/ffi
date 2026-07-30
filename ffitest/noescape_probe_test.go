@@ -35,12 +35,14 @@
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"runtime"
 	"testing"
 	"unsafe"
+
+	"github.com/tmc/ffi"
 )
 
 // srcWriteBuf writes a sentinel through a caller-provided buffer pointer, the
@@ -73,10 +75,10 @@ func callWriteBufPinned(fn uintptr, buf *int64, val int64) {
 	var p runtime.Pinner
 	p.Pin(buf)
 	defer p.Unpin()
-	var args [MaxArgs]uintptr
+	var args [ffi.MaxArgs]uintptr
 	args[0] = uintptr(unsafe.Pointer(buf))
 	args[1] = uintptr(val)
-	Call(fn, 2, &args, 0)
+	ffi.Call(fn, 2, &args, 0)
 }
 
 // The unsound KeepAlive-only shape is demonstrated inline in
@@ -125,7 +127,7 @@ func TestNoescapeProbe_KeepAliveOnlyUnsound(t *testing.T) {
 		go func(val int64) {
 			defer close(done)
 			buf := new(int64) // must stay stack-resident: no Pin, no indirect calls
-			var args [MaxArgs]uintptr
+			var args [ffi.MaxArgs]uintptr
 			args[0] = uintptr(unsafe.Pointer(buf)) // launder: window opens here
 			args[1] = uintptr(val)
 			before := uintptr(unsafe.Pointer(buf))
@@ -133,8 +135,8 @@ func TestNoescapeProbe_KeepAliveOnlyUnsound(t *testing.T) {
 			if uintptr(unsafe.Pointer(buf)) != before {
 				moved++
 			}
-			Call(fn, 2, &args, 0)  // C writes through the stale address
-			runtime.KeepAlive(buf) // liveness only — cannot repair the stale word
+			ffi.Call(fn, 2, &args, 0) // C writes through the stale address
+			runtime.KeepAlive(buf)    // liveness only — cannot repair the stale word
 			if *buf != val {
 				corrupted++
 			}

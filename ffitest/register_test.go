@@ -6,7 +6,7 @@
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
-package ffi
+package ffitest
 
 import (
 	"os"
@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/tmc/ffi"
 )
 
 // TestRegister_FloatReturn calls a float32-returning function through a real Go
@@ -23,7 +25,7 @@ func TestRegister_FloatReturn(t *testing.T) {
 	fn := buildSym(t, `#include <stdint.h>
 float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
 	var scaleif func(n int64, f float32) float32
-	Register(&scaleif, fn)
+	ffi.Register(&scaleif, fn)
 	if got := scaleif(6, 7); got != 42 {
 		t.Fatalf("scaleif(6,7) = %v, want 42", got)
 	}
@@ -38,7 +40,7 @@ typedef struct { int64_t x, y; } point;
 point shift(point p, int64_t dx, int64_t dy){ point r = { p.x+dx, p.y+dy }; return r; }`, "shift")
 	type point struct{ X, Y int64 }
 	var shift func(p point, dx, dy int64) point
-	Register(&shift, fn)
+	ffi.Register(&shift, fn)
 	got := shift(point{3, 4}, 10, 20)
 	if got != (point{13, 24}) {
 		t.Fatalf("shift = %+v, want {13 24}", got)
@@ -53,9 +55,9 @@ func TestNewCallback(t *testing.T) {
 typedef void (*cb)(int64_t);
 void apply(cb f, int64_t a, int64_t b, int64_t c){ f(a); f(b); f(c); }`, "apply")
 	var apply func(cb uintptr, a, b, c int64)
-	Register(&apply, fn)
+	ffi.Register(&apply, fn)
 	var sum int64
-	cb := NewCallback(func(v int64) { sum += v })
+	cb := ffi.NewCallback(func(v int64) { sum += v })
 	apply(cb, 3, 4, 5)
 	if sum != 12 {
 		t.Fatalf("callback sum = %d, want 12", sum)
@@ -69,7 +71,7 @@ func TestRegisterLib(t *testing.T) {
 	h := buildLib(t, `#include <stdint.h>
 int64_t addi(int64_t a, int64_t b){ return a + b; }`)
 	var addi func(a, b int64) int64
-	RegisterLib(&addi, h, "addi")
+	ffi.RegisterLib(&addi, h, "addi")
 	if got := addi(2, 3); got != 5 {
 		t.Fatalf("addi(2,3) = %d, want 5", got)
 	}
@@ -97,10 +99,10 @@ func buildLib(tb testing.TB, code string) uintptr {
 	if out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
 		tb.Fatalf("cc: %v\n%s", err, out)
 	}
-	h, err := Open(lib)
+	h, err := ffi.Open(lib)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	tb.Cleanup(func() { Close(h) })
+	tb.Cleanup(func() { ffi.Close(h) })
 	return h
 }
