@@ -177,6 +177,23 @@ tiers are opt-in, because most consumers do not use them:
 - **`-with-register`** adds the reflection tier (`Register`, `RegisterLib`,
   `NewCallback`), which keeps a real purego import and so cannot be zero-dep.
 
+### Checking a copy against upstream
+
+By default `ffi-eject` also emits the conformance suite — the `ffitest` package,
+retargeted at the ejected package — as `conformance_*_test.go` in the output
+directory. Ejected code is a copy and can drift, and comparing bytes with upstream
+only tells you a file changed; the suite tells you whether anything broke, and does
+not confuse an intentional local edit for a regression. Only the tiers actually
+ejected are emitted, since a test for an absent tier fails to build rather than
+reporting drift. Pass `-with-conformance=false` to skip it.
+
+This works because `ffitest` is black-box by construction: every test names only
+exported identifiers, so retargeting a copy is a matter of repointing one import.
+
+The suite covers behavior. `cmd/ffivet` (below) is the companion static check, run
+by consumers against their own call sites; it installs from its own nested module
+and is designed to work in a consumer that does not depend on ffi.
+
 ### Generated wrappers
 
 `-with-wrappers` runs `cmd/ffi-callgen`, which generates typed `Call<N>` and
@@ -186,13 +203,6 @@ generated wrapper carries `//go:uintptrescapes`, so a Go pointer converted to
 `uintptr` **in the wrapper's own argument list** is pinned for the duration of the
 call and needs no separate guard from the caller. The lower-level `Call`/`CallFloat`
 do not pin — see [Keeping pointer arguments alive](#keeping-pointer-arguments-alive).
-
-### Checking an ejected copy
-
-Ejected code is a copy, so it can drift from this repository. `cmd/ffivet` (below) is
-the companion static check consumers run against their own call sites; it is
-installed from its own nested module and is designed to be run by a consumer that does
-not depend on ffi.
 
 ## How it works
 
@@ -301,6 +311,19 @@ consumers may build either way, CI must exercise both:
 
     CGO_ENABLED=1 go test ./...
     CGO_ENABLED=0 go test ./...
+
+The tests are split by what they need to see. `ffitest` is the black-box
+conformance suite: it uses only the exported API, which is what lets `ffi-eject`
+retarget it at an ejected copy. What stays in `package ffi` is what genuinely
+requires the inside — `abi_layout_test.go`, which asserts the layout of the
+unexported `syscallArgs` and the address of the `syscallXABI0` trampoline. A test
+that cannot be written without an unexported name is a compile error in `ffitest`,
+which makes "is the public surface sufficient?" a question the compiler answers.
+
+`ffitest` also holds the deliberately unsound `noescape_probe_test.go`, which must
+keep doing the thing `ffivet` rejects in order to demonstrate why. Keeping it out of
+`package ffi` is what lets the library's own lint be a clean gate: `ffivet .` exits
+zero, and the expected findings are contained in `ffitest`.
 
 ## Supported platforms
 
