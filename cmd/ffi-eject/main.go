@@ -18,6 +18,12 @@
 //     emitted linux/freebsd/netbsd loaders are for build coverage and their
 //     coexistence is not yet proven. Higher maintenance than linkname.
 //
+// By default the ejected package also gets the tmc/ffi conformance suite (the
+// ffitest package, retargeted at the copy), so drift is caught behaviorally rather
+// than only by comparing bytes with upstream: a hash says a file changed, the suite
+// says whether anything broke. Only the tiers actually ejected are emitted. Pass
+// -with-conformance=false to skip it.
+//
 // The ejected set is the call bridge only. Open/Sym/Close are opt-in via
 // -with-loader (linkname mode), because consumers typically resolve symbols with
 // purego.Dlopen/Dlsym and never call them; the reflection tier is opt-in via
@@ -27,7 +33,8 @@
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
-//	          [-with-loader] [-with-register] [-purego-version <ver>] [-n]
+//	          [-with-loader] [-with-register] [-with-conformance=false]
+//	          [-purego-version <ver>] [-n]
 package main
 
 import (
@@ -51,6 +58,10 @@ func main() {
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
+	flag.BoolVar(&opt.withConformance, "with-conformance", true,
+		"emit the tmc/ffi conformance suite into the ejected package, so the copy is "+
+			"checked behaviorally rather than only by comparing bytes with upstream "+
+			"(linkname mode only)")
 	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
 	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
 	flag.BoolVar(&opt.dryRun, "n", false, "print the file plan without writing anything")
@@ -68,18 +79,19 @@ func main() {
 
 // options is the parsed command line.
 type options struct {
-	src           string
-	mod           string
-	out           string
-	pkg           string
-	mode          string
-	prefix        string
-	puregoVersion string
-	withWrappers  bool
-	callgenConfig string
-	withLoader    bool
-	withRegister  bool
-	dryRun        bool
+	src             string
+	mod             string
+	out             string
+	pkg             string
+	mode            string
+	prefix          string
+	puregoVersion   string
+	withWrappers    bool
+	callgenConfig   string
+	withLoader      bool
+	withConformance bool
+	withRegister    bool
+	dryRun          bool
 }
 
 func (o *options) validate() error {

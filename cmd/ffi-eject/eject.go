@@ -129,6 +129,13 @@ func planLinkname(o options) ([]plannedFile, error) {
 		}
 		plan = append(plan, plannedFile{name: "calls.go", origin: "gen:ffi-callgen", content: content})
 	}
+	if o.withConformance {
+		conf, err := planConformance(o, src)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, conf...)
+	}
 	return plan, nil
 }
 
@@ -253,6 +260,18 @@ func goListModuleDir(modDir, module string) (string, error) {
 
 func goListModuleVersion(modDir, module string) (string, error) {
 	return goListModuleField(modDir, module, "{{.Version}}")
+}
+
+// goListMainModuleField queries a field of the main module in modDir, rather than
+// of a named dependency.
+func goListMainModuleField(modDir, format string) (string, error) {
+	cmd := exec.Command("go", "list", "-m", "-f", format)
+	cmd.Dir = modDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("go list -m: %w\n%s", err, bytes.TrimSpace(out))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func goListModuleField(modDir, module, format string) (string, error) {

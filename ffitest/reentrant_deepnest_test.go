@@ -98,16 +98,6 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 	nest(depth)
 }
 
-//go:noinline
-func growStack(n int) int64 {
-	if n == 0 {
-		return 0
-	}
-	var pad [512]byte
-	pad[0] = byte(n)
-	return int64(pad[0]) + growStack(n-1)
-}
-
 // TestDeepNestPreGrown is the control that pins the failure mechanism to goroutine
 // stack growth. It pre-grows the stack, then runs the same depth-6 nest. On the broken
 // //go:noescape variant this passes (no growth mid-call, so the frame-local struct is

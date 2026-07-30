@@ -389,3 +389,60 @@ func TestLoaderTierIsOptIn(t *testing.T) {
 		}
 	}
 }
+
+// TestConformanceTiersMatchEjectedSet checks that the emitted conformance suite
+// never tests a tier the eject omitted. A suite covering an absent tier does not
+// report drift, it fails to compile.
+func TestConformanceTiersMatchEjectedSet(t *testing.T) {
+	repo := repoRoot(t)
+	// The conformance suite is emitted into a consumer module, so -o must resolve to
+	// an import path inside -mod. Stand up a throwaway module to eject into.
+	mod := t.TempDir()
+	writeFile(t, filepath.Join(mod, "go.mod"), "module example.com/conformance\n\ngo 1.23\n\nrequire github.com/ebitengine/purego v0.11.0-alpha.6\n")
+	base := options{
+		src: repo, mod: mod, pkg: "ffi", mode: "linkname",
+		puregoVersion: "v0.11.0-alpha.6", withConformance: true,
+	}
+
+	names := func(o options) map[string]bool {
+		o.out = filepath.Join(mod, "internal", "ffi")
+		plan, err := planLinkname(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]bool)
+		for _, f := range plan {
+			got[f.name] = true
+		}
+		return got
+	}
+
+	def := names(base)
+	full := base
+	full.withLoader, full.withRegister = true, true
+	all := names(full)
+
+	for _, f := range conformanceCore {
+		if !def["conformance_"+f] {
+			t.Errorf("default plan is missing conformance_%s", f)
+		}
+	}
+	for _, tier := range [][]string{conformanceLoader, conformanceRegister} {
+		for _, f := range tier {
+			if def["conformance_"+f] {
+				t.Errorf("default plan contains conformance_%s for a tier it did not eject", f)
+			}
+			if !all["conformance_"+f] {
+				t.Errorf("full plan is missing conformance_%s", f)
+			}
+		}
+	}
+
+	off := base
+	off.withConformance = false
+	for name := range names(off) {
+		if strings.HasPrefix(name, "conformance_") {
+			t.Errorf("-with-conformance=false still emitted %s", name)
+		}
+	}
+}

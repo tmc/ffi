@@ -16,11 +16,16 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
 
 // buildSym compiles the C source in code, loads it, and resolves sym, returning
 // the function pointer. It is the single fixture builder for the cc-based tests.
+//
+// It resolves through purego rather than ffi.Open/ffi.Sym so that the tests
+// depending on it do not require the loader tier, which cmd/ffi-eject omits
+// unless -with-loader is passed. The loader itself is covered separately.
 func buildSym(tb testing.TB, code, sym string) uintptr {
 	tb.Helper()
 	dir := tb.TempDir()
@@ -40,11 +45,11 @@ func buildSym(tb testing.TB, code, sym string) uintptr {
 	if out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
 		tb.Fatalf("cc: %v\n%s", err, out)
 	}
-	h, err := ffi.Open(lib)
+	h, err := purego.Dlopen(lib, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	fn, err := ffi.Sym(h, sym)
+	fn, err := purego.Dlsym(h, sym)
 	if err != nil {
 		tb.Fatal(err)
 	}
