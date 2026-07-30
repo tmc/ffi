@@ -28,9 +28,9 @@ type skip struct {
 
 // parseHeader parses a C header via clang and returns a spec for every function
 // it can express. Functions it cannot express (an unsupported type, a struct
-// passed by value, more floating-point arguments than a register file holds) are
-// returned in skips rather than aborting the run. If only is non-empty, only the
-// named functions are considered.
+// passed by value, a variadic signature, more floating-point arguments than a
+// register file holds) are returned in skips rather than aborting the run. If only
+// is non-empty, only the named functions are considered.
 func parseHeader(filename string, clangArgs, only []string) ([]spec, []skip, error) {
 	root, err := runClangAST(filename, clangArgs)
 	if err != nil {
@@ -90,6 +90,17 @@ func parseHeader(filename string, clangArgs, only []string) ([]spec, []skip, err
 // specFromFunc lowers one clang FunctionDecl to a spec, applying the same
 // fail-closed shape check the spec-file path uses.
 func specFromFunc(node *clangNode) (spec, error) {
+	// A variadic C function has no fixed arity to generate a wrapper for. Lowering
+	// one to its declared parameters would emit a plausible-looking binding that
+	// silently drops every variadic argument, and on the System V amd64 ABI a
+	// floating-point variadic argument is not callable through ffi at all: the ABI
+	// requires AL to hold the number of vector registers used, and the trampoline
+	// hardcodes it to zero. Call such a function through ffi.Call directly, where
+	// the argument count is the caller's to choose.
+	if node.Variadic {
+		return spec{}, fmt.Errorf("variadic function (build the call with ffi.Call; a wrapper has no fixed arity)")
+	}
+
 	result, err := goType(parseFuncReturnType(node.Type.QualType))
 	if err != nil {
 		return spec{}, fmt.Errorf("result: %w", err)
@@ -212,11 +223,14 @@ var cScalarToGo = map[string]string{
 
 // clangNode is the subset of clang's JSON AST that the header front-end reads.
 type clangNode struct {
-	Kind  string      `json:"kind"`
-	Name  string      `json:"name"`
-	Loc   clangLoc    `json:"loc"`
-	Type  clangType   `json:"type"`
-	Inner []clangNode `json:"inner"`
+	Kind string    `json:"kind"`
+	Name string    `json:"name"`
+	Loc  clangLoc  `json:"loc"`
+	Type clangType `json:"type"`
+	// Variadic is set by clang on a FunctionDecl declared with a trailing "...".
+	// It is absent, not false, on a fixed-arity function.
+	Variadic bool        `json:"variadic"`
+	Inner    []clangNode `json:"inner"`
 }
 
 type clangLoc struct {

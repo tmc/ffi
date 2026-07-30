@@ -121,6 +121,33 @@ double good(double x);
 	}
 }
 
+// TestParseHeaderSkipsVariadic checks that a variadic declaration is skipped
+// rather than lowered to its fixed parameters. Lowering would emit a wrapper that
+// looks like a complete binding but can never pass a variadic argument, and on the
+// System V amd64 ABI a floating-point one is not callable through ffi at all.
+//
+// The fixed-arity declaration alongside it is the positive control: it proves the
+// header parsed and that the variadic skip is the check firing, not a parse
+// failure dropping both.
+func TestParseHeaderSkipsVariadic(t *testing.T) {
+	requireClang(t)
+	const header = `
+int my_logf(const char *fmt, ...);
+int my_log1(const char *msg);
+`
+	path := writeHeader(t, header)
+	specs, skips, err := parseHeader(path, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(specs) != 1 || specs[0].name != "MyLog1" {
+		t.Fatalf("want only [MyLog1], got %+v", specs)
+	}
+	if len(skips) != 1 || skips[0].name != "my_logf" || !strings.Contains(skips[0].reason, "variadic") {
+		t.Fatalf("want my_logf skipped as variadic, got %+v", skips)
+	}
+}
+
 // TestParseHeaderMissingSymbol checks a requested-but-absent symbol errors.
 func TestParseHeaderMissingSymbol(t *testing.T) {
 	requireClang(t)

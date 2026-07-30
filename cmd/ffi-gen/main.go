@@ -34,7 +34,8 @@
 // From a header, C pointers and arrays become uintptr and integer/floating-point
 // scalars map by width. ffi-gen is fail-closed: it refuses a signature it cannot
 // express correctly (more than 8 floating-point arguments, more than ffi.MaxArgs
-// total, or a struct passed by value) rather than emit a miscalling wrapper. In
+// total, a struct passed by value, or a variadic declaration — a wrapper has no
+// fixed arity to give it) rather than emit a miscalling wrapper. In
 // header mode an unsupported function is skipped with a reason on stderr; in spec
 // mode it is an error, since the caller wrote it by hand.
 package main
