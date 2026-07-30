@@ -11,7 +11,7 @@ import (
 // default; this exercises the escape hatch consumers use while converting existing
 // call sites, so the older behavior cannot rot.
 func TestAnalyzerPermissive(t *testing.T) {
-	defer setFlags(defaultPkgPath, defaultFuncs, false, false)()
+	defer setFlags(defaultPkgPath, defaultFuncs, false, false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "callsites")
 }
 
@@ -21,7 +21,7 @@ func TestAnalyzerPermissive(t *testing.T) {
 // argument (the callee pins it) while still flagging a pointer laundered to a local
 // or hidden behind a detour, which the callee's directive cannot see.
 func TestAnalyzerRetargeted(t *testing.T) {
-	defer setFlags("ejected", "Call1,Call2", true, false)()
+	defer setFlags("ejected", "Call1,Call2", true, false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ejected")
 }
 
@@ -35,7 +35,7 @@ func TestAnalyzerRetargeted(t *testing.T) {
 // setFlags is deliberately called with the defaults rather than skipped, so the test
 // still restores whatever a previously-run test left behind.
 func TestAnalyzerEjectedFunnelByDefault(t *testing.T) {
-	defer setFlags(defaultPkgPath, defaultFuncs, false, true)()
+	defer setFlags(defaultPkgPath, defaultFuncs, false, true, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ejectedfunnel")
 }
 
@@ -44,7 +44,7 @@ func TestAnalyzerEjectedFunnelByDefault(t *testing.T) {
 // are flagged with the strict message; Pinner and in-argument-list pins stay
 // clean, and an uncovered leak keeps the ordinary message.
 func TestAnalyzerStrict(t *testing.T) {
-	defer setFlags("strict", "Call1", true, true)()
+	defer setFlags("strict", "Call1", true, true, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "strict")
 }
 
@@ -52,7 +52,7 @@ func TestAnalyzerStrict(t *testing.T) {
 // a non-pinning forwarder (-funcs FastSliceU -target-pins=false), a caller that keeps
 // its buffers alive is clean and one that does not is flagged per laundering.
 func TestAnalyzerForwarder(t *testing.T) {
-	defer setFlags("forwarder", "FastSliceU", false, false)()
+	defer setFlags("forwarder", "FastSliceU", false, false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "forwarder")
 }
 
@@ -61,16 +61,23 @@ func TestAnalyzerForwarder(t *testing.T) {
 // SyscallN. The pin does not transfer to a caller that launders a Go pointer through
 // the forwarder, so a caller without a KeepAlive must be flagged.
 func TestAnalyzerVariadicForwarder(t *testing.T) {
-	defer setFlags("variadicforwarder", "msgSend", false, false)()
+	defer setFlags("variadicforwarder", "msgSend", false, false, false)()
 	analysistest.Run(t, analysistest.TestData(), analyzer, "variadicforwarder")
+}
+
+// TestAnalyzerEmptySlice checks -check-empty-slice: flags slice index expressions &s[0]
+// lacking a dominating length check.
+func TestAnalyzerEmptySlice(t *testing.T) {
+	defer setFlags("emptyslice", "Call1", true, true, true)()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "emptyslice")
 }
 
 // setFlags overrides the analyzer's flag-backed globals for a test and returns a
 // function that restores them.
-func setFlags(pkg, funcs string, pins, pinner bool) func() {
-	prevPkg, prevFuncs, prevPins, prevPinner := pkgPath, funcNames, targetPins, requirePinner
-	pkgPath, funcNames, targetPins, requirePinner = pkg, funcs, pins, pinner
+func setFlags(pkg, funcs string, pins, pinner, empty bool) func() {
+	prevPkg, prevFuncs, prevPins, prevPinner, prevCheckEmpty := pkgPath, funcNames, targetPins, requirePinner, checkEmpty
+	pkgPath, funcNames, targetPins, requirePinner, checkEmpty = pkg, funcs, pins, pinner, empty
 	return func() {
-		pkgPath, funcNames, targetPins, requirePinner = prevPkg, prevFuncs, prevPins, prevPinner
+		pkgPath, funcNames, targetPins, requirePinner, checkEmpty = prevPkg, prevFuncs, prevPins, prevPinner, prevCheckEmpty
 	}
 }

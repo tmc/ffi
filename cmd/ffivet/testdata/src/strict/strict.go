@@ -65,3 +65,12 @@ func uncoveredStillBad(p *byte) {
 	u := uintptr(unsafe.Pointer(p)) // want `without keeping it alive`
 	Call1(u)
 }
+
+// pkgLevelFuncLit: a function literal in a package-level var initializer, not
+// nested in any declaration. The traversal must reach it — an FFI callback
+// registered at init is written exactly this way, and a traversal that only
+// descends from FuncDecls would skip the whole category silently.
+var pkgLevelFuncLit = func(p *byte) {
+	u := uintptr(unsafe.Pointer(p)) // want `without keeping it alive`
+	Call1(u)
+}

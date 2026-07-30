@@ -61,6 +61,16 @@
 // entry points carry //go:uintptrescapes (the generated wrappers do; the bare
 // ffi.Call/CallFloat funnel does not).
 //
+// -check-empty-slice adds a separate rule for a separate failure: &s[0] on a slice
+// that reaches a call entry point with nothing to prove it is non-empty. The index
+// panics before any Pin runs, so the liveness contract never comes into play, and a
+// length of zero is often legal for the C function being called. A dominating check
+// discharges it — an early return on len(s) == 0, an enclosing len(s) > 0 branch, a
+// range over s — as does a defining expression that cannot be empty, a composite
+// literal with elements or an append that adds one, provided nothing reassigns the
+// variable in between. It is off by default; audit a consumer with it before turning
+// it on in a gate.
+//
 // It is a lint, not a proof: it does not follow a pointer laundered through
 // another function or stored on the heap, and when it cannot identify the laundered
 // variable it falls back to accepting any post-call keep-alive. Treat a clean run
@@ -74,6 +84,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -103,6 +114,9 @@ const strictDiagMsg = "Go pointer discharged only by runtime.KeepAlive; use " +
 	"copy relocates the buffer and the laundered word goes stale " +
 	"(-require-pinner=false to accept KeepAlive during a migration)"
 
+const emptySliceDiagMsg = "indexing element of Go slice without a dominating length check; " +
+	"&s[...] panics on an empty slice — check len(s) > 0 or use unsafe.SliceData"
+
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
 // targetPins declares that the configured entry points themselves carry
@@ -115,6 +129,7 @@ var (
 	funcNames     = defaultFuncs
 	targetPins    = false
 	requirePinner = true
+	checkEmpty    = false
 )
 
 // analyzer is the ffivet Analyzer.
@@ -145,6 +160,8 @@ func newFlags() flag.FlagSet {
 			"for a stack-resident buffer (a stack copy relocates it and the laundered "+
 			"word goes stale); -require-pinner=false restores the older permissive "+
 			"behavior for a staged migration")
+	fs.BoolVar(&checkEmpty, "check-empty-slice", false,
+		"check for slice element indexing (&s[0]) without a dominating length check")
 	return *fs
 }
 
@@ -192,16 +209,39 @@ func run(pass *analysis.Pass) (any, error) {
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	funcs := targetFuncs()
 
+	// Build a map from each nested FuncLit to its enclosing FuncDecl.Body.
+	// FuncLits not inside any FuncDecl (package-level var initializers) are
+	// absent from the map and default to their own body below.
+	enclosing := make(map[*ast.FuncLit]*ast.BlockStmt)
+	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil)}, func(n ast.Node) {
+		fnDecl := n.(*ast.FuncDecl)
+		if fnDecl.Body == nil {
+			return
+		}
+		ast.Inspect(fnDecl.Body, func(node ast.Node) bool {
+			if lit, ok := node.(*ast.FuncLit); ok {
+				enclosing[lit] = fnDecl.Body
+			}
+			return true
+		})
+	})
+
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)}, func(n ast.Node) {
-		var body *ast.BlockStmt
+		var body, encBody *ast.BlockStmt
 		switch fn := n.(type) {
 		case *ast.FuncDecl:
 			body = fn.Body
+			encBody = fn.Body
 		case *ast.FuncLit:
 			body = fn.Body
+			if outer, ok := enclosing[fn]; ok {
+				encBody = outer
+			} else {
+				encBody = fn.Body // package-level literal; its own body is the root
+			}
 		}
 		if body != nil {
-			checkFunc(pass, body, funcs, target)
+			checkFunc(pass, body, encBody, funcs, target)
 		}
 	})
 	return nil, nil
@@ -277,13 +317,21 @@ func isBasic(t types.Type, kind types.BasicKind) bool {
 // in this body (not nested func literals, which are analyzed as their own units),
 // so a keep-alive in a sibling closure does not mask a leak here. funcs is the
 // configured entry-point set from targetFuncs.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool, target string) {
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.BlockStmt, funcs map[string]bool, target string) {
 	calls := ffiCalls(pass, body, funcs, target)
 	if len(calls) == 0 {
 		return
 	}
 	launders := launderSites(pass, body)
 	guards := guardSites(pass, body)
+
+	if checkEmpty {
+		checkEmptySliceIndexing(pass, body, enclosingBody, launders, calls)
+	}
+
+	if len(calls) == 0 {
+		return
+	}
 
 	for _, l := range launders {
 		call, ok := callFor(calls, l.pos)
@@ -536,6 +584,9 @@ func rootVar(pass *analysis.Pass, expr ast.Expr) *types.Var {
 			if v, ok := pass.TypesInfo.Uses[e].(*types.Var); ok {
 				return v
 			}
+			if v, ok := pass.TypesInfo.Defs[e].(*types.Var); ok {
+				return v
+			}
 			return nil
 		default:
 			return nil
@@ -640,4 +691,438 @@ func walkNoNestedFuncs(n ast.Node, visit func(ast.Node)) {
 		visit(cur)
 		return true
 	})
+}
+
+// checkEmptySliceIndexing reports &s[i] on a slice reaching a call entry point
+// with nothing to prove the slice is non-empty. The index panics before any Pin
+// runs, so this is a distinct failure from the liveness contract the rest of the
+// analyzer enforces, and it is gated behind -check-empty-slice.
+func checkEmptySliceIndexing(pass *analysis.Pass, body, enclosingBody *ast.BlockStmt, launders []launderSite, calls []*ast.CallExpr) {
+	reported := make(map[token.Pos]bool)
+
+	checkExpr := func(expr ast.Expr) {
+		if expr == nil {
+			return
+		}
+		ast.Inspect(expr, func(n ast.Node) bool {
+			unary, ok := n.(*ast.UnaryExpr)
+			if !ok || unary.Op != token.AND {
+				return true
+			}
+			idxExpr, ok := ast.Unparen(unary.X).(*ast.IndexExpr)
+			if !ok {
+				return true
+			}
+			t := pass.TypesInfo.TypeOf(idxExpr.X)
+			if t == nil {
+				return true
+			}
+			if _, ok := t.Underlying().(*types.Slice); !ok {
+				return true // Not a slice (e.g. array [N]T has fixed size)
+			}
+			sVar := rootVar(pass, idxExpr.X)
+			pos := unary.Pos()
+			if reported[pos] {
+				return true
+			}
+			if !hasDominatingLengthCheck(pass, body, enclosingBody, sVar, pos) {
+				reported[pos] = true
+				pass.Reportf(pos, emptySliceDiagMsg)
+			}
+			return true
+		})
+	}
+
+	for _, l := range launders {
+		checkExpr(l.conv)
+	}
+	for _, c := range calls {
+		for _, arg := range c.Args {
+			checkExpr(arg)
+		}
+	}
+}
+
+func hasDominatingLengthCheck(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.BlockStmt, sVar *types.Var, indexPos token.Pos) bool {
+	if sVar == nil {
+		return false
+	}
+
+	if !isSingleAssignmentVar(pass, enclosingBody, sVar) {
+		return false
+	}
+
+	if isEnclosedInRangeLoop(pass, body, sVar, indexPos) || isEnclosedInRangeLoop(pass, enclosingBody, sVar, indexPos) {
+		return true
+	}
+
+	if isEnclosedInGuardedIf(pass, body, sVar, indexPos) || isEnclosedInGuardedIf(pass, enclosingBody, sVar, indexPos) {
+		return true
+	}
+
+	if hasEarlyReturnGuardBefore(pass, body, sVar, indexPos) || hasEarlyReturnGuardBefore(pass, enclosingBody, sVar, indexPos) {
+		return true
+	}
+
+	if isSingleAssignmentNonEmpty(pass, body, enclosingBody, sVar, indexPos) {
+		return true
+	}
+
+	return false
+}
+
+func isEnclosedInRangeLoop(pass *analysis.Pass, body *ast.BlockStmt, sVar *types.Var, indexPos token.Pos) bool {
+	found := false
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		r, ok := n.(*ast.RangeStmt)
+		if !ok {
+			return
+		}
+		if r.Pos() <= indexPos && indexPos <= r.End() {
+			if rootVar(pass, r.X) == sVar {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+// isEnclosedInGuardedIf reports whether indexPos falls inside an if branch whose
+// condition establishes that sVar is non-empty: the then-branch of a positive
+// length check, or the else-branch of an emptiness test.
+func isEnclosedInGuardedIf(pass *analysis.Pass, body *ast.BlockStmt, sVar *types.Var, indexPos token.Pos) bool {
+	found := false
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		stmt, ok := n.(*ast.IfStmt)
+		if !ok {
+			return
+		}
+		if stmt.Body != nil && stmt.Body.Pos() <= indexPos && indexPos <= stmt.Body.End() {
+			if isLengthCheckTrue(pass, stmt.Cond, sVar) {
+				found = true
+			}
+		}
+		if stmt.Else != nil && stmt.Else.Pos() <= indexPos && indexPos <= stmt.Else.End() {
+			if isLengthCheckFalse(pass, stmt.Cond, sVar) {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+func hasEarlyReturnGuardBefore(pass *analysis.Pass, body *ast.BlockStmt, sVar *types.Var, indexPos token.Pos) bool {
+	found := false
+	walkNoNestedFuncs(body, func(n ast.Node) {
+		ifStmt, ok := n.(*ast.IfStmt)
+		if !ok {
+			return
+		}
+		if ifStmt.End() < indexPos {
+			if isLengthCheckFalse(pass, ifStmt.Cond, sVar) && endsWithTerminatingStmt(ifStmt.Body) {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+func isLengthCheckTrue(pass *analysis.Pass, cond ast.Expr, sVar *types.Var) bool {
+	if cond == nil {
+		return false
+	}
+	cond = ast.Unparen(cond)
+	switch c := cond.(type) {
+	case *ast.BinaryExpr:
+		if c.Op == token.LAND {
+			return isLengthCheckTrue(pass, c.X, sVar) || isLengthCheckTrue(pass, c.Y, sVar)
+		}
+		if isLenOrCapCall(pass, c.X, sVar) {
+			if val, ok := constantIntVal(c.Y); ok {
+				switch c.Op {
+				case token.GTR:
+					return val >= 0
+				case token.GEQ:
+					return val >= 1
+				case token.NEQ:
+					return val == 0
+				}
+			}
+		} else if isLenOrCapCall(pass, c.Y, sVar) {
+			if val, ok := constantIntVal(c.X); ok {
+				switch c.Op {
+				case token.LSS:
+					return val >= 0
+				case token.LEQ:
+					return val >= 1
+				case token.NEQ:
+					return val == 0
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isLengthCheckFalse(pass *analysis.Pass, cond ast.Expr, sVar *types.Var) bool {
+	if cond == nil {
+		return false
+	}
+	cond = ast.Unparen(cond)
+	switch c := cond.(type) {
+	case *ast.BinaryExpr:
+		if c.Op == token.LOR {
+			return isLengthCheckFalse(pass, c.X, sVar) || isLengthCheckFalse(pass, c.Y, sVar)
+		}
+		// The bounds are exact, not <=. A length is never negative, so len(s) < 0
+		// and len(s) <= -1 are conditions that cannot hold; crediting them as
+		// proof of emptiness would accept an if body that never runs as a guard.
+		if isLenOrCapCall(pass, c.X, sVar) {
+			if val, ok := constantIntVal(c.Y); ok {
+				switch c.Op {
+				case token.EQL:
+					return val == 0
+				case token.LSS:
+					return val == 1
+				case token.LEQ:
+					return val == 0
+				}
+			}
+		} else if isLenOrCapCall(pass, c.Y, sVar) {
+			if val, ok := constantIntVal(c.X); ok {
+				switch c.Op {
+				case token.EQL:
+					return val == 0
+				case token.GTR:
+					return val == 1
+				case token.GEQ:
+					return val == 0
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isLenOrCapCall(pass *analysis.Pass, expr ast.Expr, sVar *types.Var) bool {
+	if expr == nil {
+		return false
+	}
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return false
+	}
+	var name string
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		if builtin, ok := pass.TypesInfo.Uses[fn].(*types.Builtin); ok {
+			name = builtin.Name()
+		} else {
+			name = fn.Name
+		}
+	}
+	if name != "len" && name != "cap" {
+		return false
+	}
+	return rootVar(pass, call.Args[0]) == sVar
+}
+
+// constantIntVal returns the value of an untyped integer literal. Base 0 lets
+// strconv apply Go's own literal syntax, so 0x10 and 1_000 parse as the compiler
+// reads them; a %d scan would stop at the x and report 16 as 0.
+func constantIntVal(expr ast.Expr) (int64, bool) {
+	if expr == nil {
+		return 0, false
+	}
+	lit, ok := ast.Unparen(expr).(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return 0, false
+	}
+	val, err := strconv.ParseInt(lit.Value, 0, 64)
+	if err != nil {
+		return 0, false
+	}
+	return val, true
+}
+
+func endsWithTerminatingStmt(block *ast.BlockStmt) bool {
+	if block == nil || len(block.List) == 0 {
+		return false
+	}
+	last := block.List[len(block.List)-1]
+	return isTerminatingStmt(last)
+}
+
+func isTerminatingStmt(stmt ast.Stmt) bool {
+	switch s := stmt.(type) {
+	case *ast.ReturnStmt, *ast.BranchStmt:
+		return true
+	case *ast.ExprStmt:
+		if call, ok := s.X.(*ast.CallExpr); ok {
+			if fnIdent, ok := call.Fun.(*ast.Ident); ok {
+				return fnIdent.Name == "panic"
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				name := sel.Sel.Name
+				if pkgIdent, ok := sel.X.(*ast.Ident); ok {
+					pkg := pkgIdent.Name
+					if (pkg == "log" && (name == "Fatal" || name == "Fatalf" || name == "Panic" || name == "Panicf")) ||
+						(pkg == "os" && name == "Exit") {
+						return true
+					}
+				}
+			}
+		}
+	case *ast.IfStmt:
+		return isTerminatingStmt(s.Body) && s.Else != nil && isTerminatingStmt(s.Else)
+	case *ast.BlockStmt:
+		return endsWithTerminatingStmt(s)
+	}
+	return false
+}
+
+func isSingleAssignmentVar(pass *analysis.Pass, body *ast.BlockStmt, sVar *types.Var) bool {
+	if sVar == nil || body == nil {
+		return false
+	}
+
+	assignCount := 0
+	hasAddressTaken := false
+
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch stmt := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range stmt.Lhs {
+				if rootVar(pass, lhs) == sVar {
+					assignCount++
+				}
+			}
+			for _, rhs := range stmt.Rhs {
+				ast.Inspect(rhs, func(node ast.Node) bool {
+					if u, ok := node.(*ast.UnaryExpr); ok && u.Op == token.AND {
+						if ident, ok := ast.Unparen(u.X).(*ast.Ident); ok {
+							if v, ok := pass.TypesInfo.Uses[ident].(*types.Var); ok && v == sVar {
+								hasAddressTaken = true
+							}
+						}
+					}
+					return true
+				})
+			}
+		case *ast.ValueSpec:
+			for _, name := range stmt.Names {
+				if v, ok := pass.TypesInfo.Defs[name].(*types.Var); ok && v == sVar {
+					assignCount++
+				}
+			}
+		}
+		return true
+	})
+
+	if hasAddressTaken {
+		return false
+	}
+
+	if isLocalVarInBody(pass, body, sVar) {
+		return assignCount == 1
+	}
+	return assignCount == 0
+}
+
+func isLocalVarInBody(pass *analysis.Pass, body *ast.BlockStmt, sVar *types.Var) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch stmt := n.(type) {
+		case *ast.AssignStmt:
+			if stmt.Tok == token.DEFINE {
+				for _, lhs := range stmt.Lhs {
+					if ident, ok := ast.Unparen(lhs).(*ast.Ident); ok {
+						if v, ok := pass.TypesInfo.Defs[ident].(*types.Var); ok && v == sVar {
+							found = true
+						}
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for _, name := range stmt.Names {
+				if v, ok := pass.TypesInfo.Defs[name].(*types.Var); ok && v == sVar {
+					found = true
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func isSingleAssignmentNonEmpty(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.BlockStmt, sVar *types.Var, indexPos token.Pos) bool {
+	if sVar == nil {
+		return false
+	}
+
+	var defStmt ast.Node
+	var defRHS ast.Expr
+
+	inspectTarget := body
+	if enclosingBody != nil {
+		inspectTarget = enclosingBody
+	}
+
+	ast.Inspect(inspectTarget, func(n ast.Node) bool {
+		switch stmt := n.(type) {
+		case *ast.AssignStmt:
+			for i, lhs := range stmt.Lhs {
+				if rootVar(pass, lhs) == sVar {
+					defStmt = stmt
+					if i < len(stmt.Rhs) {
+						defRHS = stmt.Rhs[i]
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for i, name := range stmt.Names {
+				if v, ok := pass.TypesInfo.Defs[name].(*types.Var); ok && v == sVar {
+					defStmt = stmt
+					if i < len(stmt.Values) {
+						defRHS = stmt.Values[i]
+					}
+				}
+			}
+		}
+		return true
+	})
+
+	if defStmt == nil || defRHS == nil {
+		return false
+	}
+
+	if defStmt.Pos() >= indexPos {
+		return false
+	}
+
+	return isNonEmptyExpr(pass, defRHS)
+}
+
+// isNonEmptyExpr reports whether expr evaluates to a slice with at least one
+// element, from the expression alone: a composite literal with elements, or an
+// append that adds at least one. Both are local facts about the defining
+// statement; the caller is responsible for establishing that nothing between
+// there and the index site reassigns the variable.
+func isNonEmptyExpr(pass *analysis.Pass, expr ast.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.CompositeLit:
+		return len(e.Elts) > 0
+	case *ast.CallExpr:
+		fn, ok := ast.Unparen(e.Fun).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		if builtin, ok := pass.TypesInfo.Uses[fn].(*types.Builtin); ok {
+			return builtin.Name() == "append" && len(e.Args) >= 2
+		}
+	}
+	return false
 }
