@@ -72,6 +72,14 @@ func TestAnalyzerEmptySlice(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer, "emptyslice")
 }
 
+// TestAnalyzerIgnoreDirective checks //ffivet:ignore: it suppresses on its own line
+// and the next, it does not leak further, it requires a reason, and prose mentioning
+// its name does not count.
+func TestAnalyzerIgnoreDirective(t *testing.T) {
+	defer setFlags("ignoredirective", "Call1", false, false, false)()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "ignoredirective")
+}
+
 // setFlags overrides the analyzer's flag-backed globals for a test and returns a
 // function that restores them.
 func setFlags(pkg, funcs string, pins, pinner, empty bool) func() {

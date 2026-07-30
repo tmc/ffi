@@ -71,6 +71,19 @@
 // variable in between. It is off by default; audit a consumer with it before turning
 // it on in a gate.
 //
+// A //ffivet:ignore directive suppresses the diagnostics on its own line and the
+// line after it, for the cases where a pointer's provenance is documented rather
+// than derivable — a parameter a doc comment declares to be C-allocated reads to the
+// analyzer like any other pointer. The directive must carry a reason:
+//
+//	u := uintptr(unsafe.Pointer(p)) //ffivet:ignore p is C-allocated, see Alloc's doc
+//
+// A bare directive suppresses nothing and is itself reported, because an unexplained
+// suppression cannot be told from a forgotten one. The scope is two lines rather than
+// a whole function so a waiver cannot silently cover findings nobody reviewed, and
+// -report-ignored surfaces the suppressed diagnostics anyway, marked, so an audit can
+// see every finding rather than only the unwaived ones.
+//
 // It is a lint, not a proof: it does not follow a pointer laundered through
 // another function or stored on the heap, and when it cannot identify the laundered
 // variable it falls back to accepting any post-call keep-alive. Treat a clean run
@@ -130,6 +143,7 @@ var (
 	targetPins    = false
 	requirePinner = true
 	checkEmpty    = false
+	reportIgnored = false
 )
 
 // analyzer is the ffivet Analyzer.
@@ -162,6 +176,9 @@ func newFlags() flag.FlagSet {
 			"behavior for a staged migration")
 	fs.BoolVar(&checkEmpty, "check-empty-slice", false,
 		"check for slice element indexing (&s[0]) without a dominating length check")
+	fs.BoolVar(&reportIgnored, "report-ignored", false,
+		"report diagnostics that //ffivet:ignore suppresses, marked as suppressed, so an "+
+			"audit can see every finding rather than only the unwaived ones")
 	return *fs
 }
 
@@ -208,6 +225,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	funcs := targetFuncs()
+	ig := collectIgnores(pass)
 
 	// Build a map from each nested FuncLit to its enclosing FuncDecl.Body.
 	// FuncLits not inside any FuncDecl (package-level var initializers) are
@@ -241,7 +259,7 @@ func run(pass *analysis.Pass) (any, error) {
 			}
 		}
 		if body != nil {
-			checkFunc(pass, body, encBody, funcs, target)
+			checkFunc(pass, ig, body, encBody, funcs, target)
 		}
 	})
 	return nil, nil
@@ -313,11 +331,64 @@ func isBasic(t types.Type, kind types.BasicKind) bool {
 	return b != nil && b.Kind() == kind
 }
 
+// ignoreSet holds the //ffivet:ignore directives in a package, keyed by the line a
+// directive covers. A directive covers its own line, so it can trail the offending
+// expression, and the line after it, so it can sit above a long call.
+type ignoreSet map[ignoreKey]bool
+
+type ignoreKey struct {
+	file string
+	line int
+}
+
+const ignoreDirective = "//ffivet:ignore"
+
+// collectIgnores reads the //ffivet:ignore directives out of a package's comments.
+// A directive must carry a reason: an unexplained suppression is indistinguishable
+// from a forgotten one, and this analyzer earns its keep by being noisy in the right
+// places, so silencing it should cost a sentence. A bare directive suppresses
+// nothing and is reported, which fails the same CI the author was trying to pass.
+func collectIgnores(pass *analysis.Pass) ignoreSet {
+	ig := make(ignoreSet)
+	for _, f := range pass.Files {
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				text, ok := strings.CutPrefix(c.Text, ignoreDirective)
+				if !ok {
+					continue
+				}
+				pos := pass.Fset.Position(c.Pos())
+				if strings.TrimSpace(text) == "" {
+					pass.Reportf(c.Pos(), "%s needs a reason: %s <why this laundering is safe>", ignoreDirective, ignoreDirective)
+					continue
+				}
+				ig[ignoreKey{pos.Filename, pos.Line}] = true
+				ig[ignoreKey{pos.Filename, pos.Line + 1}] = true
+			}
+		}
+	}
+	return ig
+}
+
+// report emits a diagnostic unless an //ffivet:ignore directive covers its line.
+// Under -report-ignored the suppression is reported anyway, marked, so an audit can
+// see the whole picture and a reviewer can tell a live finding from a waived one.
+func report(pass *analysis.Pass, ig ignoreSet, pos token.Pos, msg string) {
+	p := pass.Fset.Position(pos)
+	if ig[ignoreKey{p.Filename, p.Line}] {
+		if reportIgnored {
+			pass.Reportf(pos, "(suppressed by %s) %s", ignoreDirective, msg)
+		}
+		return
+	}
+	pass.Reportf(pos, "%s", msg)
+}
+
 // checkFunc analyzes a single function body. It scans only the statements directly
 // in this body (not nested func literals, which are analyzed as their own units),
 // so a keep-alive in a sibling closure does not mask a leak here. funcs is the
 // configured entry-point set from targetFuncs.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.BlockStmt, funcs map[string]bool, target string) {
+func checkFunc(pass *analysis.Pass, ig ignoreSet, body, enclosingBody *ast.BlockStmt, funcs map[string]bool, target string) {
 	calls := ffiCalls(pass, body, funcs, target)
 	if len(calls) == 0 {
 		return
@@ -326,7 +397,7 @@ func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.Bloc
 	guards := guardSites(pass, body)
 
 	if checkEmpty {
-		checkEmptySliceIndexing(pass, body, enclosingBody, launders, calls)
+		checkEmptySliceIndexing(pass, ig, body, enclosingBody, launders, calls)
 	}
 
 	if len(calls) == 0 {
@@ -350,10 +421,10 @@ func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, enclosingBody *ast.Bloc
 		}
 		if ok {
 			// Covered only by a bare KeepAlive, which -require-pinner rejects.
-			pass.Reportf(l.pos, strictDiagMsg)
+			report(pass, ig, l.pos, strictDiagMsg)
 			continue
 		}
-		pass.Reportf(l.pos, diagMsg)
+		report(pass, ig, l.pos, diagMsg)
 	}
 }
 
@@ -697,7 +768,7 @@ func walkNoNestedFuncs(n ast.Node, visit func(ast.Node)) {
 // with nothing to prove the slice is non-empty. The index panics before any Pin
 // runs, so this is a distinct failure from the liveness contract the rest of the
 // analyzer enforces, and it is gated behind -check-empty-slice.
-func checkEmptySliceIndexing(pass *analysis.Pass, body, enclosingBody *ast.BlockStmt, launders []launderSite, calls []*ast.CallExpr) {
+func checkEmptySliceIndexing(pass *analysis.Pass, ig ignoreSet, body, enclosingBody *ast.BlockStmt, launders []launderSite, calls []*ast.CallExpr) {
 	reported := make(map[token.Pos]bool)
 
 	checkExpr := func(expr ast.Expr) {
@@ -727,7 +798,7 @@ func checkEmptySliceIndexing(pass *analysis.Pass, body, enclosingBody *ast.Block
 			}
 			if !hasDominatingLengthCheck(pass, body, enclosingBody, sVar, pos) {
 				reported[pos] = true
-				pass.Reportf(pos, emptySliceDiagMsg)
+				report(pass, ig, pos, emptySliceDiagMsg)
 			}
 			return true
 		})
