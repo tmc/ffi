@@ -9,10 +9,6 @@
 package ffitest
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/tmc/ffi"
@@ -75,34 +71,4 @@ int64_t addi(int64_t a, int64_t b){ return a + b; }`)
 	if got := addi(2, 3); got != 5 {
 		t.Fatalf("addi(2,3) = %d, want 5", got)
 	}
-}
-
-// buildLib compiles code into a shared library, opens it, and returns the handle
-// (closed at test end). It is the handle-returning sibling of buildSym, for tests
-// that resolve symbols by name themselves.
-func buildLib(tb testing.TB, code string) uintptr {
-	tb.Helper()
-	dir := tb.TempDir()
-	src := filepath.Join(dir, "g.c")
-	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
-		tb.Fatal(err)
-	}
-	ext := ".so"
-	if runtime.GOOS == "darwin" {
-		ext = ".dylib"
-	}
-	lib := filepath.Join(dir, "libg"+ext)
-	cc := os.Getenv("CC")
-	if cc == "" {
-		cc = "cc"
-	}
-	if out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
-		tb.Fatalf("cc: %v\n%s", err, out)
-	}
-	h, err := ffi.Open(lib)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	tb.Cleanup(func() { ffi.Close(h) })
-	return h
 }

@@ -1,7 +1,7 @@
-// buildsym_test.go holds the shared fixture builder for the cc-based conformance
-// tests. It lives apart from the tests that use it because an ejected copy may have
-// to supply its own: this implementation resolves symbols through purego, which an
-// inline-mode eject has no module dependency on. cmd/ffi-eject substitutes a
+// buildsym_test.go holds the shared fixture builders for the cc-based conformance
+// tests. They live apart from the tests that use them because an ejected copy may
+// have to supply its own: this implementation resolves symbols through purego, which
+// an inline-mode eject has no module dependency on. cmd/ffi-eject substitutes a
 // loader-based equivalent there (see conformancePurego).
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
@@ -18,13 +18,8 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// buildSym compiles code into a shared library, loads it, and returns the address of
-// sym. It is the single fixture builder for the cc-based tests.
-//
-// It resolves through purego rather than ffi.Open/ffi.Sym so that the tests depending
-// on it do not require the loader tier, which cmd/ffi-eject omits unless -with-loader
-// is passed. The loader itself is covered separately.
-func buildSym(tb testing.TB, code, sym string) uintptr {
+// buildDylib compiles code into a shared library and returns its path.
+func buildDylib(tb testing.TB, code string) string {
 	tb.Helper()
 	dir := tb.TempDir()
 	src := filepath.Join(dir, "g.c")
@@ -43,11 +38,36 @@ func buildSym(tb testing.TB, code, sym string) uintptr {
 	if out, err := exec.Command(cc, "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
 		tb.Fatalf("cc: %v\n%s", err, out)
 	}
-	h, err := purego.Dlopen(lib, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	return lib
+}
+
+// buildLib compiles code into a shared library, loads it, and returns the handle. It
+// is the handle-returning sibling of buildSym, for tests that resolve symbols by name
+// themselves.
+//
+// Like buildSym it loads through purego rather than ffi.Open, so the tests depending
+// on it do not require the loader tier. RegisterLib needs a handle, but it does not
+// need ffi's loader to have produced one; tying the register tier's tests to the
+// loader tier is what made a -with-register eject fail to build on its own.
+func buildLib(tb testing.TB, code string) uintptr {
+	tb.Helper()
+	h, err := purego.Dlopen(buildDylib(tb, code), purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	fn, err := purego.Dlsym(h, sym)
+	tb.Cleanup(func() { purego.Dlclose(h) })
+	return h
+}
+
+// buildSym compiles code into a shared library, loads it, and returns the address of
+// sym. It is the single fixture builder for the cc-based tests.
+//
+// It resolves through purego rather than ffi.Open/ffi.Sym so that the tests depending
+// on it do not require the loader tier, which cmd/ffi-eject omits unless -with-loader
+// is passed. The loader itself is covered separately.
+func buildSym(tb testing.TB, code, sym string) uintptr {
+	tb.Helper()
+	fn, err := purego.Dlsym(buildLib(tb, code), sym)
 	if err != nil {
 		tb.Fatal(err)
 	}
