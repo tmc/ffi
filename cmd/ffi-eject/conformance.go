@@ -21,6 +21,7 @@ import (
 var (
 	conformanceCore = []string{
 		"fixtures_test.go",
+		"buildsym_test.go",
 		"abi_guard_test.go",
 		"bench_test.go",
 		"call_test.go",
