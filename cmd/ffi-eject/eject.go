@@ -415,6 +415,13 @@ func resolvePurego(o options) (dir, version string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("resolve purego source from -mod: %w", err)
 	}
+	// go list reports an empty Dir, with no error, for a module that is required but
+	// not present in the module cache. Inline mode vendors purego's trampoline from
+	// that directory, so an empty one is fatal — and left unchecked it surfaces four
+	// frames later as "stat : no such file or directory".
+	if dir == "" {
+		return "", "", fmt.Errorf("%s is required by %s but not in the module cache; run go mod download %s", puregoPath, o.mod, puregoPath)
+	}
 	version = o.puregoVersion
 	if version == "" {
 		version, err = goListModuleVersion(o.mod, puregoPath)
