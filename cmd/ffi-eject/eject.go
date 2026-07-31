@@ -31,7 +31,21 @@ var linknameBridgeFiles = []string{
 // purego.Dlopen/Dlsym directly — the common case — never call these, so they are
 // opt-in rather than dead weight in every ejected copy. Inline mode does not
 // consult this list: its zero-dep goal requires the loader it emits itself.
-var loaderFiles = []string{"open_unix.go", "open_windows.go"}
+// loader.go and its platform halves are part of this tier and not of the core: they
+// are the typed layer (Load, Library, the LoadOptions) over the same three calls.
+// The per-GOOS loader_nodelete_*.go files carry the one dlopen constant purego does
+// not export, so all of them ship together or none do.
+var loaderFiles = []string{
+	"open_unix.go",
+	"open_windows.go",
+	"loader.go",
+	"loader_unix.go",
+	"loader_windows.go",
+	"loader_nodelete_darwin.go",
+	"loader_nodelete_linux.go",
+	"loader_nodelete_freebsd.go",
+	"loader_nodelete_netbsd.go",
+}
 
 // inlineBridgeFiles are the common bridge files for inline mode. The purego seam
 // files are replaced by generated local-trampoline and loader files.

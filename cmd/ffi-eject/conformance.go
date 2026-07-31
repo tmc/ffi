@@ -28,7 +28,7 @@ var (
 		"nil_test.go",
 		"noescape_probe_test.go",
 	}
-	conformanceLoader   = []string{"call_windows_test.go"}
+	conformanceLoader   = []string{"call_windows_test.go", "loader_test.go"}
 	conformanceRegister = []string{"register_test.go"}
 
 	// conformanceLinkname guards the core dispatch's reentrancy invariant: a pooled
