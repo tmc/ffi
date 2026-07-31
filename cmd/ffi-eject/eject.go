@@ -186,6 +186,13 @@ func planInline(o options) ([]plannedFile, error) {
 		}
 		plan = append(plan, plannedFile{name: "calls.go", origin: "gen:ffi-callgen", content: content})
 	}
+	if o.withConformance {
+		conf, err := planConformance(o, src)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, conf...)
+	}
 	return plan, nil
 }
 

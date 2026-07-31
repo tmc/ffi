@@ -24,6 +24,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
 
@@ -84,7 +85,7 @@ func TestDispatchReentrantSmoke(t *testing.T) {
 			}
 		}
 	}
-	cb := ffi.NewCallback(callback)
+	cb := purego.NewCallback(callback)
 
 	var args [ffi.MaxArgs]uintptr
 	args[0] = cb

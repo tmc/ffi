@@ -15,6 +15,12 @@
 //
 // The current dispatch uses a pool of heap argument blocks. All tests here must
 // pass; they fail on the //go:noescape frame-local variant.
+//
+// The callbacks come from purego.NewCallback rather than ffi.NewCallback, which is
+// a one-line pass-through to it. The difference is which ejects can run this file:
+// ffi.NewCallback lives in the reflection tier, so depending on it would confine
+// the guard to -with-register ejects, while the hazard it catches is in the core
+// dispatch and is present in every one. Do not "simplify" this back.
 
 //go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
 
@@ -25,6 +31,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/tmc/ffi"
 )
 
@@ -81,7 +88,7 @@ func TestDeepNestReentrancyRepro(t *testing.T) {
 				nest(level - 1)
 			}
 		}
-		cb := ffi.NewCallback(callback)
+		cb := purego.NewCallback(callback)
 
 		var args [ffi.MaxArgs]uintptr
 		args[0] = cb
@@ -122,7 +129,7 @@ func TestDeepNestPreGrown(t *testing.T) {
 				nest(level - 1)
 			}
 		}
-		cb := ffi.NewCallback(callback)
+		cb := purego.NewCallback(callback)
 		var args [ffi.MaxArgs]uintptr
 		args[0] = cb
 		args[1] = uintptr(unsafe.Pointer(cell))
