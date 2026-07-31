@@ -15,16 +15,6 @@ import (
 	"github.com/tmc/ffi"
 )
 
-// srcSum15 is a 15-integer-argument function whose >6-register args spill to the
-// stack; its result lands in the integer return lane.
-const srcSum15 = `
-#include <stdint.h>
-int64_t sum15(int64_t a1,int64_t a2,int64_t a3,int64_t a4,int64_t a5,
-              int64_t a6,int64_t a7,int64_t a8,int64_t a9,int64_t a10,
-              int64_t a11,int64_t a12,int64_t a13,int64_t a14,int64_t a15){
-    return a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15;
-}`
-
 // TestABIReuse calls twice through the funnel; both results must be correct. This
 // catches a recycle-aliasing regression like the one #457 fixed — where a stale or
 // aliased *syscallArgs would corrupt a subsequent call.

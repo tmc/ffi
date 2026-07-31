@@ -84,12 +84,16 @@ float scaleif(int64_t n, float f){ return (float)n * f; }`, "scaleif")
 
 // TestCall_AllocBudget asserts that the dispatch pool eliminates steady-state
 // allocation after warmup.
+// It runs at full arity rather than with two arguments, because the arguments past
+// the register lanes are the ones that spill into the argument block; a two-argument
+// call can stay allocation-free while a spilling one does not.
 func TestCall_AllocBudget(t *testing.T) {
-	fn := buildSym(t, `#include <stdint.h>
-int64_t addi(int64_t a, int64_t b){ return a + b; }`, "addi")
+	fn := buildSym(t, srcSum15, "sum15")
 	var args [ffi.MaxArgs]uintptr
-	args[0], args[1] = 2, 3
-	if allocs := testing.AllocsPerRun(1000, func() { ffi.Call(fn, 2, &args, 0) }); allocs != 0 {
-		t.Fatalf("ffi.Call = %v allocs/op, want 0", allocs)
+	for i := range 15 {
+		args[i] = uintptr(i + 1)
+	}
+	if allocs := testing.AllocsPerRun(1000, func() { ffi.Call(fn, 15, &args, 0) }); allocs != 0 {
+		t.Fatalf("ffi.Call = %v allocs/op at 15 args, want 0", allocs)
 	}
 }

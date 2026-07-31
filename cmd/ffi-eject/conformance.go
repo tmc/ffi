@@ -40,7 +40,11 @@ var (
 	// a pinned dependency — not conformanceCore, which inline mode also receives and
 	// which has no purego module to import. Inline mode gets the same coverage from
 	// the cgo fixture (see conformanceCgo).
-	conformanceLinkname = []string{"reentrant_test.go", "reentrant_deepnest_test.go"}
+	conformanceLinkname = []string{
+		"reentrant_test.go",
+		"reentrant_deepnest_test.go",
+		"reentrant_concurrent_test.go",
+	}
 
 	// conformancePurego lists the core files that import purego directly. Inline
 	// mode vendors the trampoline and has no purego module, so it receives the rest
