@@ -85,6 +85,11 @@ import (
 // The -pkg and -funcs flags retarget the same checks at an ejected copy of the
 // funnel (e.g. a downstream mlxpurego.Call*), so the one analyzer lints both
 // rather than a forked copy per consumer.
+//
+// -pkg is no longer required for that, though: a package that declares the funnel
+// itself is detected by its signature and analyzed as its own target (see
+// targetPath). Requiring the flag meant the default run over an ejected tree
+// matched nothing and exited 0, which reads exactly like a clean report.
 const defaultPkgPath = "github.com/tmc/ffi"
 const defaultFuncs = "Call,CallFloat"
 
@@ -180,11 +185,8 @@ type guardSite struct {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	// The target funnel may be an imported package or, for the ejected copy, the
-	// package under analysis itself (its wrappers call a local Call). Check both.
-	if pass.Pkg.Path() != pkgPath && !slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool {
-		return p.Path() == pkgPath
-	}) {
+	target, ok := targetPath(pass)
+	if !ok {
 		return nil, nil // package does not use the target funnel; nothing to check
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
@@ -199,18 +201,84 @@ func run(pass *analysis.Pass) (any, error) {
 			body = fn.Body
 		}
 		if body != nil {
-			checkFunc(pass, body, funcs)
+			checkFunc(pass, body, funcs, target)
 		}
 	})
 	return nil, nil
+}
+
+// targetPath returns the import path to treat as the call funnel for this package,
+// and whether the package uses one at all.
+//
+// The -pkg default is github.com/tmc/ffi, which is right when the funnel is imported
+// but never matches an ejected copy: that copy lives at the consumer's own import
+// path, which upstream cannot know. Matching on path alone therefore skipped every
+// package in an ejected tree and exited 0 having examined nothing — a safety tool
+// reporting clean because it never looked.
+//
+// So a package that declares the funnel itself is its own target, identified by the
+// shape of the declaration rather than by its path. That is the one property an
+// eject preserves: ffi-eject copies call_funnel.go, so the signature is byte-identical
+// to upstream's. A consumer that hand-wrote a lookalike gets checked too, which is
+// the desired outcome and not an accident.
+func targetPath(pass *analysis.Pass) (string, bool) {
+	// An explicit -pkg naming this very package: the funnel is declared here and the
+	// operator said so, which outranks any inference below.
+	if pass.Pkg.Path() == pkgPath {
+		return pkgPath, true
+	}
+	// The imported funnel wins when both apply: a package may declare its own
+	// forwarder named Call while still calling ffi.Call underneath, and the calls
+	// worth checking there are the ones into ffi.
+	if slices.ContainsFunc(pass.Pkg.Imports(), func(p *types.Package) bool {
+		return p.Path() == pkgPath
+	}) {
+		return pkgPath, true
+	}
+	if declaresFunnel(pass.Pkg) {
+		return pass.Pkg.Path(), true
+	}
+	return "", false
+}
+
+// declaresFunnel reports whether pkg exports ffi's Call funnel:
+//
+//	func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr)
+//
+// The array length is not checked, so a consumer that raised MaxArgs still matches.
+func declaresFunnel(pkg *types.Package) bool {
+	fn, _ := pkg.Scope().Lookup("Call").(*types.Func)
+	if fn == nil {
+		return false
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	if sig == nil || sig.Params().Len() != 4 || sig.Results().Len() != 3 {
+		return false
+	}
+	if !isBasic(sig.Params().At(0).Type(), types.Uintptr) ||
+		!isBasic(sig.Params().At(1).Type(), types.Int) ||
+		!isBasic(sig.Params().At(3).Type(), types.Uint32) {
+		return false
+	}
+	ptr, _ := sig.Params().At(2).Type().(*types.Pointer)
+	if ptr == nil {
+		return false
+	}
+	arr, _ := ptr.Elem().Underlying().(*types.Array)
+	return arr != nil && isBasic(arr.Elem(), types.Uintptr)
+}
+
+func isBasic(t types.Type, kind types.BasicKind) bool {
+	b, _ := t.Underlying().(*types.Basic)
+	return b != nil && b.Kind() == kind
 }
 
 // checkFunc analyzes a single function body. It scans only the statements directly
 // in this body (not nested func literals, which are analyzed as their own units),
 // so a keep-alive in a sibling closure does not mask a leak here. funcs is the
 // configured entry-point set from targetFuncs.
-func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool) {
-	calls := ffiCalls(pass, body, funcs)
+func checkFunc(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool, target string) {
+	calls := ffiCalls(pass, body, funcs, target)
 	if len(calls) == 0 {
 		return
 	}
@@ -302,10 +370,10 @@ func covered(l launderSite, guards []guardSite, afterPos token.Pos) (ok, strong 
 // ffiCalls returns every ffi.Call* call expression in body, excluding nested func
 // literals. funcs is the configured entry-point set from targetFuncs, computed
 // once per run rather than per call expression.
-func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool) []*ast.CallExpr {
+func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool, target string) []*ast.CallExpr {
 	var out []*ast.CallExpr
 	walkNoNestedFuncs(body, func(n ast.Node) {
-		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call, funcs) {
+		if call, ok := n.(*ast.CallExpr); ok && isFFICall(pass, call, funcs, target) {
 			out = append(out, call)
 		}
 	})
@@ -315,7 +383,7 @@ func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool) [
 // isFFICall reports whether call invokes a configured call entry point in the
 // target package. The call may be package-qualified (ffi.Call) or, for the ejected
 // funnel analyzed in its own package, a bare identifier (Call).
-func isFFICall(pass *analysis.Pass, call *ast.CallExpr, funcs map[string]bool) bool {
+func isFFICall(pass *analysis.Pass, call *ast.CallExpr, funcs map[string]bool, target string) bool {
 	var fn *types.Func
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
@@ -323,7 +391,7 @@ func isFFICall(pass *analysis.Pass, call *ast.CallExpr, funcs map[string]bool) b
 	case *ast.Ident:
 		fn, _ = pass.TypesInfo.Uses[fun].(*types.Func)
 	}
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != pkgPath {
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != target {
 		return false
 	}
 	name := fn.Name()

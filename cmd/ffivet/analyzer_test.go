@@ -25,6 +25,20 @@ func TestAnalyzerRetargeted(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ejected")
 }
 
+// TestAnalyzerEjectedFunnelByDefault checks the case that matters most in practice:
+// an ejected copy, analyzed with no flags at all.
+//
+// The default -pkg is github.com/tmc/ffi, which an ejected tree never imports, so
+// every package in one was skipped and ffivet exited 0 having examined nothing. The
+// consumer saw a clean report from a safety tool that had not looked at anything.
+//
+// setFlags is deliberately called with the defaults rather than skipped, so the test
+// still restores whatever a previously-run test left behind.
+func TestAnalyzerEjectedFunnelByDefault(t *testing.T) {
+	defer setFlags(defaultPkgPath, defaultFuncs, false, true)()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "ejectedfunnel")
+}
+
 // TestAnalyzerStrict checks -require-pinner: a bare runtime.KeepAlive no longer
 // discharges a laundering (liveness only, not movement), so KeepAlive-only sites
 // are flagged with the strict message; Pinner and in-argument-list pins stay
