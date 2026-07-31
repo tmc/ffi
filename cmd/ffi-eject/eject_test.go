@@ -631,3 +631,35 @@ func TestConformanceTiersMatchEjectedSet(t *testing.T) {
 		}
 	}
 }
+
+// TestUnknownSourcesDetectsAStaleBinary checks the skew guard in both directions.
+//
+// The tier lists are compiled into this binary while their contents are read from
+// the source tree at run time, so a binary older than its tree silently drops
+// whatever was added since — an eject that builds and is merely missing a tier. The
+// upstream tree must therefore be fully accounted for, and a file no list names must
+// be reported.
+func TestUnknownSourcesDetectsAStaleBinary(t *testing.T) {
+	src, err := cleanDir("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unknownSources(src); len(got) != 0 {
+		t.Errorf("upstream tree has files no tier ejects: %v\n"+
+			"either add them to a tier list or, if they are deliberately not ejected, "+
+			"this guard needs to learn about them", got)
+	}
+
+	// Positive control: the check must be capable of returning non-zero.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "loader_nodelete_openbsd.go"), []byte("package ffi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffi.go"), []byte("package ffi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := unknownSources(dir)
+	if len(got) != 1 || got[0] != "loader_nodelete_openbsd.go" {
+		t.Errorf("unknownSources = %v, want exactly [loader_nodelete_openbsd.go]", got)
+	}
+}

@@ -211,14 +211,76 @@ func planInline(o options) ([]plannedFile, error) {
 }
 
 func resolveFFISource(o options) (string, error) {
-	if o.src != "" {
-		return cleanDir(o.src)
+	dir := o.src
+	if dir == "" {
+		var err error
+		if dir, err = goListModuleDir(o.mod, "github.com/tmc/ffi"); err != nil {
+			return "", fmt.Errorf("resolve tmc/ffi source from -mod: %w", err)
+		}
 	}
-	dir, err := goListModuleDir(o.mod, "github.com/tmc/ffi")
+	clean, err := cleanDir(dir)
 	if err != nil {
-		return "", fmt.Errorf("resolve tmc/ffi source from -mod: %w", err)
+		return "", err
 	}
-	return cleanDir(dir)
+	warnUnknownSources(clean)
+	return clean, nil
+}
+
+// knownSources is every file any tier can eject. It exists for warnUnknownSources,
+// which is why it is a union rather than per-mode: a file this binary knows about at
+// all is one it was built after.
+func knownSources() map[string]bool {
+	known := make(map[string]bool)
+	for _, list := range [][]string{linknameBridgeFiles, loaderFiles, inlineBridgeFiles, registerFiles} {
+		for _, name := range list {
+			known[name] = true
+		}
+	}
+	return known
+}
+
+// warnUnknownSources reports source files this binary has no tier for.
+//
+// The lists above are compiled in, while their contents are read from src at run
+// time, so the two can disagree in exactly one direction: a binary older than the
+// tree it is ejecting from silently omits whatever was added since. That failure is
+// invisible at the eject — the output builds, it is just missing a tier — and
+// surfaces later as an undefined identifier in the consumer.
+//
+// A file the tree has and no list names is the observable form of that skew, and it
+// needs no version stamp to detect. It is a warning rather than an error because a
+// scratch file in a working tree is not a reason to refuse to eject.
+func warnUnknownSources(src string) {
+	unknown := unknownSources(src)
+	if len(unknown) > 0 {
+		fmt.Fprintf(os.Stderr, "ffi-eject: warning: %s contains %d file(s) no tier of this binary "+
+			"knows about: %s\nffi-eject: this binary is probably older than that source tree; "+
+			"rebuild it from the same tree before trusting the output\n",
+			src, len(unknown), strings.Join(unknown, ", "))
+	}
+}
+
+// unknownSources returns the buildable files in src that no tier list names.
+func unknownSources(src string) []string {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return nil
+	}
+	known := knownSources()
+	var unknown []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if !strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, ".s") {
+			continue
+		}
+		if !known[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	return unknown
 }
 
 func cleanDir(dir string) (string, error) {
