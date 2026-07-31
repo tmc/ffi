@@ -99,6 +99,38 @@ func TestLoadSameFileIsOneLibrary(t *testing.T) {
 	}
 }
 
+// TestProcessScopeSeesAGloballyLoadedLibrary covers the case Load cannot express: a
+// symbol whose providing library is loaded by someone else, later, by a path this
+// caller does not know. Loading it here stands in for that other component; what is
+// under test is that the process scope then resolves the symbol without being told
+// where it came from.
+func TestProcessScopeSeesAGloballyLoadedLibrary(t *testing.T) {
+	l, err := ffi.Load([]string{buildDylib(t, srcLoader)}, ffi.Transient())
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	defer l.Close()
+
+	fn, err := ffi.Process().Sym("loader_add")
+	if err != nil {
+		t.Fatalf("Process().Sym: %v", err)
+	}
+	var args [ffi.MaxArgs]uintptr
+	args[0], args[1] = 2, 3
+	if r1, _, _ := ffi.Call(fn, 2, &args, 0); r1 != 5 {
+		t.Errorf("loader_add(2,3) through the process scope = %d, want 5", r1)
+	}
+
+	if _, err := ffi.Process().Sym("loader_absent"); err == nil {
+		t.Error("Process().Sym resolved a symbol that exists in no loaded image")
+	}
+	// Closing the process scope must fail rather than hand a pseudo-handle to
+	// dlclose, which is not a defined operation on one.
+	if err := ffi.Process().Close(); err == nil {
+		t.Error("Close of the process scope succeeded")
+	}
+}
+
 // TestSymsReportsWhatItSkipped checks the inspectable partial bind. Tolerating a
 // missing symbol is reasonable; doing it invisibly is not, because the first call
 // through a symbol that was never bound is indistinguishable from a caller bug.

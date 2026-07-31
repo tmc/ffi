@@ -28,6 +28,10 @@ type Library struct {
 	handle uintptr
 	path   string
 	info   os.FileInfo
+
+	// process marks the pseudo-library returned by [Process], which owns no handle
+	// of its own and must not be closed.
+	process bool
 }
 
 // A LoadOption is an intent, honored as closely as each platform allows. Options
@@ -156,6 +160,29 @@ func Load(candidates []string, opts ...LoadOption) (*Library, error) {
 	return nil, fmt.Errorf("ffi: Load: no candidate loaded: %w", errors.Join(errs...))
 }
 
+// processScope is the pseudo-library [Process] returns. It is a package-level value
+// rather than a fresh one per call so that == compares as callers expect, and it is
+// not in the registry: there is nothing to deduplicate and nothing to close.
+var processScope = &Library{process: true}
+
+// Process returns a pseudo-library that resolves symbols against every image loaded
+// into the process, in load order, rather than against one library.
+//
+// It answers the case [Load] cannot: a symbol that lives in a library some other
+// component loads, later, by a path this caller does not know. Binding it through a
+// path would mean either loading a second image of that library or guessing where
+// the first one came from. The process scope is the honest way to say "whoever
+// provides this, by the time I ask".
+//
+// The cost is that the lookup is unscoped: it will happily resolve a same-named
+// symbol from an unrelated image, and it cannot report which one it came from. Use
+// [Load] whenever the providing library is known.
+//
+// It cannot be closed, and [Library.Path] is empty because there is no one file. On
+// Windows there is no process-wide symbol scope at all and [Library.Sym] reports
+// that rather than guessing; see loader_windows.go.
+func Process() *Library { return processScope }
+
 // identify resolves path through any symlinks and stats it, so that two candidates
 // naming one file compare equal.
 func identify(path string) (string, os.FileInfo, error) {
@@ -195,12 +222,27 @@ func (l *Library) Path() string { return l.path }
 
 // Handle returns the underlying loader handle, for [Sym] and for code that predates
 // this type.
-func (l *Library) Handle() uintptr { return l.handle }
+//
+// For [Process] it returns the platform's pseudo-handle, which is not a pointer and
+// is legitimately zero on Linux — so a zero from Handle is not evidence of failure
+// there. On Windows there is no such pseudo-handle and it returns zero meaninglessly;
+// prefer [Library.Sym], which reports the difference.
+func (l *Library) Handle() uintptr {
+	if l.process {
+		return processHandle
+	}
+	return l.handle
+}
 
 // Sym returns the address of the named symbol, suitable as the fn argument to
 // [Call]. It fails on a missing symbol; use [Library.Syms] to bind a set and
 // inspect what was missing afterwards.
-func (l *Library) Sym(name string) (uintptr, error) { return Sym(l.handle, name) }
+func (l *Library) Sym(name string) (uintptr, error) {
+	if l.process {
+		return symProcess(name)
+	}
+	return Sym(l.handle, name)
+}
 
 // Syms resolves names, returning the addresses it found and a [Skipped] for each it
 // did not. It never fails as a whole.
@@ -214,7 +256,7 @@ func (l *Library) Syms(names []string) (map[string]uintptr, []Skipped) {
 	found := make(map[string]uintptr, len(names))
 	var skipped []Skipped
 	for _, name := range names {
-		addr, err := Sym(l.handle, name)
+		addr, err := l.Sym(name)
 		if err != nil {
 			skipped = append(skipped, Skipped{Name: name, Err: err})
 			continue
@@ -231,7 +273,12 @@ func (l *Library) Syms(names []string) (map[string]uintptr, []Skipped) {
 // keep it mapped, so addresses already returned by [Library.Sym] remain callable.
 // With [Transient] they do not: the mapping may be gone, a stale address is still
 // non-zero, and a call through one crashes with no Go-level diagnostic.
+// It is an error to close [Process]: the pseudo-library owns no reference, and
+// dlclose of a pseudo-handle is not a defined operation.
 func (l *Library) Close() error {
+	if l.process {
+		return errors.New("ffi: Close: the process scope is not a library and cannot be closed")
+	}
 	registry.Lock()
 	for i, lib := range registry.libs {
 		if lib == l {

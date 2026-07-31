@@ -6,6 +6,16 @@ package ffi
 
 import "github.com/ebitengine/purego"
 
+// processHandle is dlsym's pseudo-handle for the process-wide scope. It is not a
+// pointer: Darwin and the BSDs spell it (uintptr)-2, Linux spells it 0. A zero here
+// is therefore correct on Linux rather than a missing value.
+const processHandle = uintptr(purego.RTLD_DEFAULT)
+
+// symProcess resolves name against every loaded image, in load order.
+func symProcess(name string) (uintptr, error) {
+	return purego.Dlsym(processHandle, name)
+}
+
 // openLibrary opens path with the mode cfg asks for.
 //
 // purego exports only RTLD_LAZY, RTLD_NOW, RTLD_LOCAL and RTLD_GLOBAL, so
