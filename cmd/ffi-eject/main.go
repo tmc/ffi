@@ -18,6 +18,23 @@
 //     emitted linux/freebsd/netbsd loaders are for build coverage and their
 //     coexistence is not yet proven. Higher maintenance than linkname.
 //
+// Inline mode vendors purego's assembly rather than linking against it, which
+// makes local changes to that assembly possible: a fix not yet upstream, or a
+// change that never will be because it is specific to this bridge. -patch names a
+// directory of unified diffs, one <upstream-name>.patch per file (sys_amd64.s.patch,
+// sys_arm64.s.patch, dlfcn_stubs.s.patch, abi_amd64.h.patch), applied by patch(1)
+// to pristine upstream before slicing and symbol prefixing — so a patch is written
+// against the purego source a reviewer can diff it against, not against ffi-eject's
+// output.
+//
+// Patches apply with zero fuzz. A patch that no longer applies, or that names a
+// file this eject does not vendor, fails the run: for assembly, a hunk that slides
+// into the wrong place still assembles and then misbehaves at run time, and a patch
+// that silently applies to nothing looks like a change that shipped and is not one.
+// That is the point of carrying the delta as a patch instead of an edited copy — a
+// purego bump either reproduces the change or stops and asks for a human. -verify
+// must be given the same -patch directory, since it regenerates the plan to compare.
+//
 // By default the ejected package also gets the tmc/ffi conformance suite (the
 // ffitest package, retargeted at the copy), so drift is caught behaviorally rather
 // than only by comparing bytes with upstream: a hash says a file changed, the suite
@@ -39,6 +56,7 @@
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
+//	          [-patch ./purego-patches]
 //	          [-with-loader] [-with-register] [-with-conformance=false]
 //	          [-purego-version <ver>] [-n] [-verify]
 package main
@@ -61,6 +79,7 @@ func main() {
 	flag.StringVar(&opt.pkg, "pkg", "", "package name for the ejected code (default: basename of -o)")
 	flag.StringVar(&opt.mode, "mode", "linkname", "how the ejected bridge reaches the trampoline: linkname|inline")
 	flag.StringVar(&opt.prefix, "prefix", "", "fork-unique symbol prefix (inline mode) so the ejected code coexists with purego")
+	flag.StringVar(&opt.patchDir, "patch", "", "directory of <upstream-name>.patch files to apply to purego's vendored assembly (inline mode)")
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
@@ -95,6 +114,7 @@ type options struct {
 	pkg             string
 	mode            string
 	prefix          string
+	patchDir        string
 	puregoVersion   string
 	withWrappers    bool
 	callgenConfig   string
@@ -121,6 +141,11 @@ func (o *options) validate() error {
 	}
 	if o.mode == "inline" && o.prefix == "" {
 		return fmt.Errorf("-prefix is required with -mode=inline")
+	}
+	if o.patchDir != "" && o.mode != "inline" {
+		// The patches apply to purego's assembly harness, which only inline mode
+		// vendors; linkname mode links against stock purego untouched.
+		return fmt.Errorf("-patch only applies to -mode=inline")
 	}
 	if o.mode == "inline" && o.withRegister {
 		return fmt.Errorf("-with-register is incompatible with -mode=inline zero-dep output")

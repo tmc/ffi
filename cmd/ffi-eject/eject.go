@@ -184,14 +184,21 @@ func planInline(o options) ([]plannedFile, error) {
 		})
 	}
 
-	inlineFiles, err := generateInlineFiles(o, puregoSrc, puregoVersion)
+	patches, err := loadPatches(o.patchDir)
 	if err != nil {
+		return nil, err
+	}
+	inlineFiles, err := generateInlineFiles(o, puregoSrc, puregoVersion, patches)
+	if err != nil {
+		return nil, err
+	}
+	if err := patches.unused(); err != nil {
 		return nil, err
 	}
 	plan = append(plan, inlineFiles...)
 	plan = append(plan,
 		plannedFile{name: "go.mod.fragment", origin: "emit:go.mod", content: emitInlineGoModFragment()},
-		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion)},
+		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion, patches)},
 	)
 	if o.withWrappers {
 		content, err := generateWrappers(src, o)
@@ -587,7 +594,7 @@ func vendorHeaderName(upstream string) string { return "vendor_" + upstream }
 //
 // seen records headers already planned, so two sources including the same header
 // plan it once.
-func vendorHeaders(s, puregoSrc, puregoVersion string, seen map[string]bool) ([]plannedFile, error) {
+func vendorHeaders(s, puregoSrc, puregoVersion string, seen map[string]bool, patches *patchSet) ([]plannedFile, error) {
 	var out []plannedFile
 	for _, h := range vendorcore.LocalIncludes(s) {
 		if seen[h] {
@@ -599,42 +606,63 @@ func vendorHeaders(s, puregoSrc, puregoVersion string, seen map[string]bool) ([]
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", h, err)
 		}
+		content, patched, err := patches.apply(h, string(body))
+		if err != nil {
+			return nil, err
+		}
+		note := "Assembly header required by the vendored trampoline."
+		if patched {
+			note += " " + patchNote(h)
+		}
 		// Headers hold macros, not linker symbols, so they are copied without the
 		// symbol prefixing the assembly gets. Assembly comments are //, so the
 		// provenance banner is valid in a .h the assembler preprocesses.
 		out = append(out, plannedFile{
 			name:    vendorHeaderName(h),
-			origin:  "copy:" + src,
-			content: inlineHeader(puregoVersion, "Assembly header required by the vendored trampoline.") + "\n" + string(body),
+			origin:  originPrefix(patched) + "copy:" + src,
+			content: inlineHeader(puregoVersion, note) + "\n" + content,
 		})
 	}
 	return out, nil
 }
 
-func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedFile, error) {
+func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *patchSet) ([]plannedFile, error) {
 	var out []plannedFile
 	seenHeaders := make(map[string]bool)
 	for _, arch := range []string{"amd64", "arm64"} {
-		body, err := os.ReadFile(filepath.Join(puregoSrc, "sys_"+arch+".s"))
+		upstream := "sys_" + arch + ".s"
+		body, err := os.ReadFile(filepath.Join(puregoSrc, upstream))
 		if err != nil {
-			return nil, fmt.Errorf("read purego sys_%s.s: %w", arch, err)
+			return nil, fmt.Errorf("read purego %s: %w", upstream, err)
 		}
-		kept, err := vendorcore.SliceTrampoline(string(body))
+		// Patches apply to pristine upstream, before slicing and prefixing, so
+		// they are written against the purego source a reviewer can diff them
+		// against rather than against ffi-eject's output.
+		src, patched, err := patches.apply(upstream, string(body))
 		if err != nil {
-			return nil, fmt.Errorf("slice purego sys_%s.s: %w", arch, err)
+			return nil, err
 		}
-		headers, err := vendorHeaders(kept, puregoSrc, puregoVersion, seenHeaders)
+		kept, err := vendorcore.SliceTrampoline(src)
+		if err != nil {
+			return nil, fmt.Errorf("slice purego %s: %w", upstream, err)
+		}
+		note := "purego syscallX trampoline, prefixed for inline ffi-eject output."
+		origin := "slice:" + filepath.Join(puregoSrc, upstream)
+		if patched {
+			note += " " + patchNote(upstream)
+		}
+		origin = originPrefix(patched) + origin
+		headers, err := vendorHeaders(kept, puregoSrc, puregoVersion, seenHeaders, patches)
 		if err != nil {
 			return nil, fmt.Errorf("vendor headers for purego sys_%s.s: %w", arch, err)
 		}
 		out = append(out, headers...)
 		kept = vendorcore.RenameIncludes(kept, vendorHeaderName)
 
-		name := "vendor_sys_" + arch + ".s"
 		out = append(out, plannedFile{
-			name:    name,
-			origin:  "slice:" + filepath.Join(puregoSrc, "sys_"+arch+".s"),
-			content: inlineHeader(puregoVersion, "purego syscallX trampoline, prefixed for inline ffi-eject output.") + "\n" + vendorcore.ApplyPrefix(o.prefix, kept),
+			name:    "vendor_sys_" + arch + ".s",
+			origin:  origin,
+			content: inlineHeader(puregoVersion, note) + "\n" + vendorcore.ApplyPrefix(o.prefix, kept),
 		})
 	}
 
@@ -642,17 +670,27 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedF
 	if err != nil {
 		return nil, fmt.Errorf("read purego dlfcn_stubs.s: %w", err)
 	}
-	stubsSrc := vendorcore.StripSPDX(string(stubs))
-	stubHeaders, err := vendorHeaders(stubsSrc, puregoSrc, puregoVersion, seenHeaders)
+	stubsSrc, stubsPatched, err := patches.apply("dlfcn_stubs.s", string(stubs))
+	if err != nil {
+		return nil, err
+	}
+	stubsSrc = vendorcore.StripSPDX(stubsSrc)
+	stubHeaders, err := vendorHeaders(stubsSrc, puregoSrc, puregoVersion, seenHeaders, patches)
 	if err != nil {
 		return nil, fmt.Errorf("vendor headers for purego dlfcn_stubs.s: %w", err)
 	}
 	out = append(out, stubHeaders...)
 	stubsSrc = vendorcore.RenameIncludes(stubsSrc, vendorHeaderName)
+	stubsNote := "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego."
+	stubsOrigin := "copy:" + filepath.Join(puregoSrc, "dlfcn_stubs.s")
+	if stubsPatched {
+		stubsNote += " " + patchNote("dlfcn_stubs.s")
+	}
+	stubsOrigin = originPrefix(stubsPatched) + stubsOrigin
 	out = append(out, plannedFile{
 		name:    "vendor_dlfcn_stubs.s",
-		origin:  "copy:" + filepath.Join(puregoSrc, "dlfcn_stubs.s"),
-		content: inlineHeader(puregoVersion, "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego.") + "\n" + vendorcore.ApplyPrefix(o.prefix, stubsSrc),
+		origin:  stubsOrigin,
+		content: inlineHeader(puregoVersion, stubsNote) + "\n" + vendorcore.ApplyPrefix(o.prefix, stubsSrc),
 	})
 
 	out = append(out,
@@ -694,7 +732,7 @@ func emitInlineGoModFragment() string {
 		"// It requires no github.com/ebitengine/purego module dependency.\n"
 }
 
-func emitInlineReadme(puregoVersion string) string {
+func emitInlineReadme(puregoVersion string, patches *patchSet) string {
 	return fmt.Sprintf(`# ffi-eject inline mode
 
 This package was ejected in inline mode from purego %s. It vendors purego's
@@ -713,7 +751,7 @@ bootstrap; the emitted vendor_cgo0_stub.go panics at init in that configuration 
 a pointer to the fix. For a CGO_ENABLED=0 build use linkname mode, which brings stock
 purego's fakecgo. Vendoring fakecgo into inline mode to lift this restriction is a
 tracked follow-up.
-`, puregoVersion)
+%s`, puregoVersion, patches.readmeSection())
 }
 
 func emitDispatchInline(pkg string) string {
