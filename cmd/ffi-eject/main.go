@@ -35,6 +35,18 @@
 // purego bump either reproduces the change or stops and asks for a human. -verify
 // must be given the same -patch directory, since it regenerates the plan to compare.
 //
+// -target narrows an inline eject to a comma-separated list of GOOS/GOARCH pairs,
+// so a consumer shipping only darwin/arm64 does not carry an amd64 trampoline, its
+// ABI header, three dlfcn files, and the Windows halves — all of it code they would
+// otherwise be on the hook to review and re-verify on every purego bump.
+//
+// Which files those are is decided by go list, run over the assembled plan once per
+// selected target with CGO_ENABLED both on and off. The build constraints already
+// say which platform each file serves; a table here saying it a second time would
+// drift from them the first time a tag changed. Build tags on the files that remain
+// are left as upstream wrote them, so a build for a pruned platform fails to link
+// rather than failing to compile — re-run with a wider -target to get them back.
+//
 // By default the ejected package also gets the tmc/ffi conformance suite (the
 // ffitest package, retargeted at the copy), so drift is caught behaviorally rather
 // than only by comparing bytes with upstream: a hash says a file changed, the suite
@@ -56,7 +68,7 @@
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
-//	          [-patch ./purego-patches]
+//	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches]
 //	          [-with-loader] [-with-register] [-with-conformance=false]
 //	          [-purego-version <ver>] [-n] [-verify]
 package main
@@ -79,6 +91,7 @@ func main() {
 	flag.StringVar(&opt.pkg, "pkg", "", "package name for the ejected code (default: basename of -o)")
 	flag.StringVar(&opt.mode, "mode", "linkname", "how the ejected bridge reaches the trampoline: linkname|inline")
 	flag.StringVar(&opt.prefix, "prefix", "", "fork-unique symbol prefix (inline mode) so the ejected code coexists with purego")
+	flag.StringVar(&opt.targets, "target", "", "comma-separated GOOS/GOARCH pairs to emit for, e.g. darwin/arm64,linux/amd64 (inline mode; default: every supported platform)")
 	flag.StringVar(&opt.patchDir, "patch", "", "directory of <upstream-name>.patch files to apply to purego's vendored assembly (inline mode)")
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
@@ -115,6 +128,7 @@ type options struct {
 	mode            string
 	prefix          string
 	patchDir        string
+	targets         string
 	puregoVersion   string
 	withWrappers    bool
 	callgenConfig   string
@@ -141,6 +155,11 @@ func (o *options) validate() error {
 	}
 	if o.mode == "inline" && o.prefix == "" {
 		return fmt.Errorf("-prefix is required with -mode=inline")
+	}
+	if o.targets != "" && o.mode != "inline" {
+		// Linkname mode ejects no per-platform assembly or dynamic-import files,
+		// so there is nothing for a target list to narrow.
+		return fmt.Errorf("-target only applies to -mode=inline")
 	}
 	if o.patchDir != "" && o.mode != "inline" {
 		// The patches apply to purego's assembly harness, which only inline mode

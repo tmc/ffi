@@ -169,6 +169,11 @@ func planInline(o options) ([]plannedFile, error) {
 		return nil, err
 	}
 
+	targets, err := parseTargets(o.targets)
+	if err != nil {
+		return nil, err
+	}
+
 	banner := stamp(o, resolveFFIVersion(o), puregoVersion)
 
 	var plan []plannedFile
@@ -198,7 +203,7 @@ func planInline(o options) ([]plannedFile, error) {
 	plan = append(plan, inlineFiles...)
 	plan = append(plan,
 		plannedFile{name: "go.mod.fragment", origin: "emit:go.mod", content: emitInlineGoModFragment()},
-		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion, patches)},
+		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion, patches, targets)},
 	)
 	if o.withWrappers {
 		content, err := generateWrappers(src, o)
@@ -213,6 +218,17 @@ func planInline(o options) ([]plannedFile, error) {
 			return nil, err
 		}
 		plan = append(plan, conf...)
+	}
+
+	// Narrowing happens last, over the whole plan, so the build constraints on
+	// every emitted file — copied, generated, and conformance alike — are read by
+	// one mechanism rather than by a rule per emitter.
+	plan, err = targets.prune(plan)
+	if err != nil {
+		return nil, err
+	}
+	if err := patches.prunedOutput(plan); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -697,10 +713,30 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 		plannedFile{name: "dispatch_inline.go", origin: "emit:inline-dispatch", content: emitDispatchInline(o.pkg)},
 		plannedFile{name: "vendor_loader_unix.go", origin: "emit:inline-loader", content: emitVendorLoaderUnix(o.pkg, o.prefix)},
 		plannedFile{name: "vendor_loader_error.go", origin: "emit:inline-loader-errors", content: emitVendorLoaderError(o.pkg)},
-		plannedFile{name: "vendor_dlfcn_darwin.go", origin: "emit:inline-dlfcn-darwin", content: inlineHeader(puregoVersion, "Darwin dynamic imports for inline mode. This is the proven inline target.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnDarwin(o.pkg))},
-		plannedFile{name: "vendor_dlfcn_linux.go", origin: "emit:inline-dlfcn-linux", content: inlineHeader(puregoVersion, "Linux dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnLinux(o.pkg))},
-		plannedFile{name: "vendor_dlfcn_freebsd.go", origin: "emit:inline-dlfcn-freebsd", content: inlineHeader(puregoVersion, "FreeBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnFreeBSD(o.pkg))},
-		plannedFile{name: "vendor_dlfcn_netbsd.go", origin: "emit:inline-dlfcn-netbsd", content: inlineHeader(puregoVersion, "NetBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.") + "\n" + vendorcore.ApplyPrefix(o.prefix, emitDlfcnNetBSD(o.pkg))},
+	)
+
+	// One dynamic-import file per GOOS, each naming the libc symbols for one
+	// system. They are emitted unconditionally and pruned afterwards by -target,
+	// like every other file: the build tags decide, not this loop. These are the
+	// bulk of what a narrowed eject drops.
+	dlfcn := []struct {
+		goos, note string
+		emit       func(string) string
+	}{
+		{"darwin", "Darwin dynamic imports for inline mode. This is the proven inline target.", emitDlfcnDarwin},
+		{"linux", "Linux dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnLinux},
+		{"freebsd", "FreeBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnFreeBSD},
+		{"netbsd", "NetBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnNetBSD},
+	}
+	for _, d := range dlfcn {
+		out = append(out, plannedFile{
+			name:    "vendor_dlfcn_" + d.goos + ".go",
+			origin:  "emit:inline-dlfcn-" + d.goos,
+			content: inlineHeader(puregoVersion, d.note) + "\n" + vendorcore.ApplyPrefix(o.prefix, d.emit(o.pkg)),
+		})
+	}
+
+	out = append(out,
 		plannedFile{name: "vendor_cgo.go", origin: "emit:inline-cgo", content: inlineHeader(puregoVersion, "CGO_ENABLED=1 bootstrap for runtime.cgocall. CGO_ENABLED=0 fakecgo is not vendored.") + "\n" + emitVendorCgo(o.pkg)},
 		plannedFile{name: "vendor_cgo0_stub.go", origin: "emit:inline-cgo0-stub", content: emitInlineCgoZeroStub(o.pkg)},
 	)
@@ -732,7 +768,7 @@ func emitInlineGoModFragment() string {
 		"// It requires no github.com/ebitengine/purego module dependency.\n"
 }
 
-func emitInlineReadme(puregoVersion string, patches *patchSet) string {
+func emitInlineReadme(puregoVersion string, patches *patchSet, targets *targetSet) string {
 	return fmt.Sprintf(`# ffi-eject inline mode
 
 This package was ejected in inline mode from purego %s. It vendors purego's
@@ -751,7 +787,7 @@ bootstrap; the emitted vendor_cgo0_stub.go panics at init in that configuration 
 a pointer to the fix. For a CGO_ENABLED=0 build use linkname mode, which brings stock
 purego's fakecgo. Vendoring fakecgo into inline mode to lift this restriction is a
 tracked follow-up.
-%s`, puregoVersion, patches.readmeSection())
+%s%s`, puregoVersion, targets.readmeSection(), patches.readmeSection())
 }
 
 func emitDispatchInline(pkg string) string {

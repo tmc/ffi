@@ -164,6 +164,32 @@ func (ps *patchSet) unused() error {
 		ps.dir, strings.Join(stale, ", "))
 }
 
+// prunedOutput reports patches whose file was applied and then dropped from the
+// plan by -target. Without this the patch would be read, applied, and discarded in
+// silence, which reads exactly like a change that shipped — the same failure
+// unused guards against, arriving by a different route.
+//
+// Every vendored artifact is written as vendor_<upstream name>, so the mapping
+// from a patch back to its output file needs no table.
+func (ps *patchSet) prunedOutput(plan []plannedFile) error {
+	kept := make(map[string]bool, len(plan))
+	for _, f := range plan {
+		kept[f.name] = true
+	}
+	var dropped []string
+	for name := range ps.used {
+		if !kept["vendor_"+name] {
+			dropped = append(dropped, name+patchSuffix)
+		}
+	}
+	if len(dropped) == 0 {
+		return nil
+	}
+	slices.Sort(dropped)
+	return fmt.Errorf("%s: %s patched a file that -target excluded from the eject; drop the patch or widen -target",
+		ps.dir, strings.Join(dropped, ", "))
+}
+
 // readmeSection describes the applied patches in the emitted README, so someone
 // reading an ejected package can tell that its vendored assembly is not stock
 // purego without diffing it against upstream. It returns the empty string when
