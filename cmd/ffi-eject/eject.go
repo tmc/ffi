@@ -573,8 +573,47 @@ func generateWrappers(src string, o options) (string, error) {
 	return string(data), nil
 }
 
+// vendorHeaderName is the output name for a vendored upstream header. Vendored
+// artifacts all share the vendor_ prefix, so the copy is greppable and -verify's
+// stale check sees them; the #include lines are rewritten to match.
+func vendorHeaderName(upstream string) string { return "vendor_" + upstream }
+
+// vendorHeaders returns a plannedFile for every non-toolchain header the assembly
+// in s includes. purego's sys_amd64.s includes abi_amd64.h, which lives in the
+// purego module and not on the assembler's include path, so an ejected copy
+// without it fails to assemble on every amd64 target. A missing header is an
+// error rather than a skip: the alternative is emitting assembly that cannot be
+// assembled, which is exactly what shipped before this existed.
+//
+// seen records headers already planned, so two sources including the same header
+// plan it once.
+func vendorHeaders(s, puregoSrc, puregoVersion string, seen map[string]bool) ([]plannedFile, error) {
+	var out []plannedFile
+	for _, h := range vendorcore.LocalIncludes(s) {
+		if seen[h] {
+			continue
+		}
+		seen[h] = true
+		src := filepath.Join(puregoSrc, h)
+		body, err := os.ReadFile(src)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", h, err)
+		}
+		// Headers hold macros, not linker symbols, so they are copied without the
+		// symbol prefixing the assembly gets. Assembly comments are //, so the
+		// provenance banner is valid in a .h the assembler preprocesses.
+		out = append(out, plannedFile{
+			name:    vendorHeaderName(h),
+			origin:  "copy:" + src,
+			content: inlineHeader(puregoVersion, "Assembly header required by the vendored trampoline.") + "\n" + string(body),
+		})
+	}
+	return out, nil
+}
+
 func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedFile, error) {
 	var out []plannedFile
+	seenHeaders := make(map[string]bool)
 	for _, arch := range []string{"amd64", "arm64"} {
 		body, err := os.ReadFile(filepath.Join(puregoSrc, "sys_"+arch+".s"))
 		if err != nil {
@@ -584,6 +623,13 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedF
 		if err != nil {
 			return nil, fmt.Errorf("slice purego sys_%s.s: %w", arch, err)
 		}
+		headers, err := vendorHeaders(kept, puregoSrc, puregoVersion, seenHeaders)
+		if err != nil {
+			return nil, fmt.Errorf("vendor headers for purego sys_%s.s: %w", arch, err)
+		}
+		out = append(out, headers...)
+		kept = vendorcore.RenameIncludes(kept, vendorHeaderName)
+
 		name := "vendor_sys_" + arch + ".s"
 		out = append(out, plannedFile{
 			name:    name,
@@ -596,10 +642,17 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string) ([]plannedF
 	if err != nil {
 		return nil, fmt.Errorf("read purego dlfcn_stubs.s: %w", err)
 	}
+	stubsSrc := vendorcore.StripSPDX(string(stubs))
+	stubHeaders, err := vendorHeaders(stubsSrc, puregoSrc, puregoVersion, seenHeaders)
+	if err != nil {
+		return nil, fmt.Errorf("vendor headers for purego dlfcn_stubs.s: %w", err)
+	}
+	out = append(out, stubHeaders...)
+	stubsSrc = vendorcore.RenameIncludes(stubsSrc, vendorHeaderName)
 	out = append(out, plannedFile{
 		name:    "vendor_dlfcn_stubs.s",
 		origin:  "copy:" + filepath.Join(puregoSrc, "dlfcn_stubs.s"),
-		content: inlineHeader(puregoVersion, "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego.") + "\n" + vendorcore.ApplyPrefix(o.prefix, vendorcore.StripSPDX(string(stubs))),
+		content: inlineHeader(puregoVersion, "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego.") + "\n" + vendorcore.ApplyPrefix(o.prefix, stubsSrc),
 	})
 
 	out = append(out,

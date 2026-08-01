@@ -141,6 +141,80 @@ func SliceTrampoline(s string) (string, error) {
 	return strings.Join(lines[start:end], "\n") + "\n", nil
 }
 
+// toolchainHeaders are the assembly headers the Go toolchain supplies on the
+// assembler's own include path: the files in $GOROOT/pkg/include, plus the two it
+// synthesizes per package (go_asm.h, from the package's Go declarations) and for
+// the runtime (go_tls.h). An #include of any of these resolves wherever the source
+// is assembled, so a vendored copy must leave them alone.
+//
+// Every other #include names a header that lived beside the upstream source and
+// travels with it or the copy does not assemble. purego's sys_amd64.s includes
+// abi_amd64.h that way; sys_arm64.s includes nothing local, which is why an
+// arm64-only gate cannot catch a missing header.
+var toolchainHeaders = map[string]bool{
+	"asm_amd64.h":   true,
+	"asm_ppc64x.h":  true,
+	"asm_riscv64.h": true,
+	"funcdata.h":    true,
+	"textflag.h":    true,
+	"go_asm.h":      true,
+	"go_tls.h":      true,
+}
+
+// LocalIncludes returns the headers s includes that are not supplied by the
+// toolchain, in order of first appearance and without duplicates. These are the
+// headers a vendored copy of s must carry alongside it.
+//
+// An unrecognized toolchain header would be reported as local, and the caller
+// then fails to find it beside the source — loudly, which is the intended
+// direction: the alternative is emitting assembly that cannot be assembled.
+func LocalIncludes(s string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for ln := range strings.SplitSeq(s, "\n") {
+		h, ok := includeName(ln)
+		if !ok || toolchainHeaders[h] || seen[h] {
+			continue
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	return out
+}
+
+// RenameIncludes rewrites every non-toolchain #include in s to the name rename
+// returns for it, so a vendored header can be written under a name that marks its
+// provenance instead of shadowing the upstream basename.
+func RenameIncludes(s string, rename func(string) string) string {
+	lines := strings.Split(s, "\n")
+	for i, ln := range lines {
+		h, ok := includeName(ln)
+		if !ok || toolchainHeaders[h] {
+			continue
+		}
+		lines[i] = strings.Replace(ln, `"`+h+`"`, `"`+rename(h)+`"`, 1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// includeName returns the quoted header named by an #include line. Angle-bracket
+// includes are not used by Go assembly and are not recognized.
+func includeName(line string) (string, bool) {
+	t := strings.TrimSpace(line)
+	if !strings.HasPrefix(t, "#include") {
+		return "", false
+	}
+	i := strings.Index(t, `"`)
+	if i < 0 {
+		return "", false
+	}
+	j := strings.Index(t[i+1:], `"`)
+	if j < 0 {
+		return "", false
+	}
+	return t[i+1 : i+1+j], true
+}
+
 // StripSPDX drops a leading SPDX comment block, returning the source from its
 // //go:build line onward. If there is no build tag it returns s unchanged.
 func StripSPDX(s string) string {

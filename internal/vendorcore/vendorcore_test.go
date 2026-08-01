@@ -134,3 +134,43 @@ func TestApplyPrefix(t *testing.T) {
 		t.Error("empty prefix should be a no-op")
 	}
 }
+
+// TestLocalIncludes separates the headers the toolchain supplies from the ones
+// that live beside the source and must be vendored with it.
+func TestLocalIncludes(t *testing.T) {
+	const in = `//go:build darwin
+
+#include "textflag.h"
+#include "abi_amd64.h"
+#include "go_asm.h"
+#include "funcdata.h"
+	#include "abi_amd64.h"
+#include "helper.h"
+`
+	got := LocalIncludes(in)
+	want := []string{"abi_amd64.h", "helper.h"}
+	if len(got) != len(want) {
+		t.Fatalf("LocalIncludes = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("LocalIncludes[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// TestRenameIncludes rewrites only the local headers, so the vendored copy points
+// at the vendored names while toolchain includes keep resolving on their own path.
+func TestRenameIncludes(t *testing.T) {
+	const in = `#include "textflag.h"
+#include "abi_amd64.h"
+	PUSH_REGS_HOST_TO_ABI0()
+`
+	got := RenameIncludes(in, func(h string) string { return "vendor_" + h })
+	if !strings.Contains(got, `#include "textflag.h"`) {
+		t.Error("toolchain include should be untouched")
+	}
+	if !strings.Contains(got, `#include "vendor_abi_amd64.h"`) {
+		t.Errorf("local include not renamed:\n%s", got)
+	}
+}

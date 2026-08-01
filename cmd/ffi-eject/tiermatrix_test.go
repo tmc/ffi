@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -88,6 +89,68 @@ func TestTierMatrixBuilds(t *testing.T) {
 
 			if tc.mode == "inline" {
 				assertNoPuregoDep(t, dir)
+			}
+		})
+	}
+}
+
+// TestInlineCrossBuilds assembles an inline eject for every GOOS/GOARCH its build
+// tags claim. It exists because inline mode shipped unbuildable on all four amd64
+// unixes: purego's sys_amd64.s includes abi_amd64.h, a header that lives in the
+// purego module rather than on the assembler's include path, and the eject vendored
+// the assembly without it. sys_arm64.s includes no local header, so a gate that
+// only built the host arch — an arm64 Mac — saw nothing wrong.
+//
+// Cross-building is what makes this cheap enough to be a gate: assembling is what
+// catches a missing header, and assembling does not need the target platform.
+func TestInlineCrossBuilds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("ejects and cross-assembles ten targets")
+	}
+
+	const puregoVersion = "v0.11.0-alpha.6"
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"),
+		"module example.com/crossbuild\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
+	dl := exec.Command("go", "mod", "download", puregoPath)
+	dl.Dir = dir
+	if out, err := dl.CombinedOutput(); err != nil {
+		t.Fatalf("go mod download: %v\n%s", err, out)
+	}
+
+	o := options{
+		src:           repoRoot(t),
+		mod:           dir,
+		out:           filepath.Join(dir, "internal", "ffi"),
+		pkg:           "ffi",
+		mode:          "inline",
+		prefix:        "ejx",
+		puregoVersion: puregoVersion,
+	}
+	if err := run(o); err != nil {
+		t.Fatalf("eject: %v", err)
+	}
+
+	// The set dispatch_inline.go's build tag claims: (amd64|arm64) on the four
+	// unixes, plus windows/arm64. windows/amd64 is included because the ejected
+	// bridge carries call_windows_amd64.go for it.
+	for _, target := range []string{
+		"darwin/amd64", "darwin/arm64",
+		"linux/amd64", "linux/arm64",
+		"freebsd/amd64", "freebsd/arm64",
+		"netbsd/amd64", "netbsd/arm64",
+		"windows/amd64", "windows/arm64",
+	} {
+		goos, goarch, _ := strings.Cut(target, "/")
+		t.Run(goos+"_"+goarch, func(t *testing.T) {
+			cmd := exec.Command("go", "build", "-mod=mod", "./internal/ffi")
+			cmd.Dir = dir
+			// CGO_ENABLED=0 so no cross C toolchain is needed. Inline mode's
+			// cgo0 stub panics at init under that setting, but this gate is
+			// about assembling and type-checking, which it does either way.
+			cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("go build for %s: %v\n%s", target, err, out)
 			}
 		})
 	}

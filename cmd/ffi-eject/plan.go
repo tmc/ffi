@@ -91,7 +91,7 @@ func verifyPlan(o options, plan []plannedFile) error {
 		if e.IsDir() || planned[e.Name()] {
 			continue
 		}
-		if ext := filepath.Ext(e.Name()); ext != ".go" && ext != ".s" {
+		if ext := filepath.Ext(e.Name()); ext != ".go" && ext != ".s" && ext != ".h" {
 			continue
 		}
 		generated, err := hasEjectBanner(filepath.Join(o.out, e.Name()))
