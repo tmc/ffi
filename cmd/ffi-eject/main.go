@@ -84,6 +84,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -152,6 +153,88 @@ type options struct {
 	verify          bool
 }
 
+// flagRule is one illegal flag combination.
+//
+// The rules are a table rather than a chain of ifs so a test can walk them: each
+// carries an options value it rejects and the flags its message must name. A rule
+// added to the table is therefore covered by the existing test, which is the
+// property the chain did not have — every rejection there needed a hand-written
+// test, and the ones that were never written are the ones that regressed.
+type flagRule struct {
+	// flags are the command-line flags the rule is about. A rejection that does
+	// not name them tells the user something is wrong without saying what to
+	// change, so the test asserts the message mentions each one.
+	flags []string
+	why   string
+	bad   func(o options) bool
+
+	// example is a minimal options value this rule rejects. The walking test
+	// fills in -o and runs validate on it, so the table doubles as the rule's
+	// test case and cannot drift from the rule.
+	example options
+}
+
+var flagRules = []flagRule{{
+	// linkname mode defines no global symbols — the trampoline lives in purego —
+	// so there is nothing for a prefix to rename.
+	flags:   []string{"-prefix", "-mode"},
+	why:     "-prefix only applies to -mode=inline",
+	bad:     func(o options) bool { return o.prefix != "" && o.mode == "linkname" },
+	example: options{mode: "linkname", prefix: "x_"},
+}, {
+	// Inline mode vendors purego's global symbols into the consumer's binary,
+	// where they collide with stock purego unless renamed.
+	flags:   []string{"-prefix", "-mode"},
+	why:     "-prefix is required with -mode=inline",
+	bad:     func(o options) bool { return o.mode == "inline" && o.prefix == "" },
+	example: options{mode: "inline"},
+}, {
+	// Linkname mode ejects no per-platform assembly or dynamic-import files, so
+	// there is nothing for a target list to narrow.
+	flags:   []string{"-target", "-mode"},
+	why:     "-target only applies to -mode=inline",
+	bad:     func(o options) bool { return o.targets != "" && o.mode != "inline" },
+	example: options{mode: "linkname", targets: "darwin/arm64"},
+}, {
+	// The patches apply to purego's assembly harness, which only inline mode
+	// vendors; linkname mode links against stock purego untouched.
+	flags:   []string{"-patch", "-mode"},
+	why:     "-patch only applies to -mode=inline",
+	bad:     func(o options) bool { return o.patchDir != "" && o.mode != "inline" },
+	example: options{mode: "linkname", patchDir: "./p"},
+}, {
+	flags:   []string{"-with-register", "-mode"},
+	why:     "-with-register is incompatible with -mode=inline zero-dep output",
+	bad:     func(o options) bool { return o.mode == "inline" && o.withRegister },
+	example: options{mode: "inline", prefix: "x_", withRegister: true},
+}, {
+	// Linkname mode keeps stock purego as a dependency and gets fakecgo from it;
+	// a second copy would be a duplicate definition of _cgo_init.
+	flags:   []string{"-with-fakecgo", "-mode"},
+	why:     "-with-fakecgo only applies to -mode=inline; linkname mode gets fakecgo from stock purego",
+	bad:     func(o options) bool { return o.withFakecgo && o.mode != "inline" },
+	example: options{mode: "linkname", withFakecgo: true},
+}, {
+	// Inline mode emits its own dlfcn-backed Open/Sym/Close; copying ffi's
+	// purego-free loader on top of it would redeclare all three.
+	flags:   []string{"-with-loader", "-mode"},
+	why:     "-with-loader only applies to -mode=linkname; inline mode always emits a loader",
+	bad:     func(o options) bool { return o.withLoader && o.mode == "inline" },
+	example: options{mode: "inline", prefix: "x_", withLoader: true},
+}, {
+	flags:   []string{"-callgen-config", "-with-wrappers"},
+	why:     "-callgen-config requires -with-wrappers",
+	bad:     func(o options) bool { return o.callgenConfig != "" && !o.withWrappers },
+	example: options{mode: "linkname", callgenConfig: "m.json"},
+}, {
+	// Both suppress the write, but -n prints what would be written and -verify
+	// compares against what is there; running them together says nothing.
+	flags:   []string{"-verify", "-n"},
+	why:     "-verify and -n are mutually exclusive",
+	bad:     func(o options) bool { return o.verify && o.dryRun },
+	example: options{mode: "linkname", verify: true, dryRun: true},
+}}
+
 func (o *options) validate() error {
 	if o.out == "" {
 		return fmt.Errorf("-o (output directory) is required")
@@ -161,44 +244,10 @@ func (o *options) validate() error {
 	default:
 		return fmt.Errorf("-mode must be linkname or inline, got %q", o.mode)
 	}
-	if o.prefix != "" && o.mode == "linkname" {
-		// linkname mode does not define any global symbols (the trampoline lives
-		// in purego), so there is nothing to prefix.
-		return fmt.Errorf("-prefix only applies to -mode=inline")
-	}
-	if o.mode == "inline" && o.prefix == "" {
-		return fmt.Errorf("-prefix is required with -mode=inline")
-	}
-	if o.targets != "" && o.mode != "inline" {
-		// Linkname mode ejects no per-platform assembly or dynamic-import files,
-		// so there is nothing for a target list to narrow.
-		return fmt.Errorf("-target only applies to -mode=inline")
-	}
-	if o.patchDir != "" && o.mode != "inline" {
-		// The patches apply to purego's assembly harness, which only inline mode
-		// vendors; linkname mode links against stock purego untouched.
-		return fmt.Errorf("-patch only applies to -mode=inline")
-	}
-	if o.mode == "inline" && o.withRegister {
-		return fmt.Errorf("-with-register is incompatible with -mode=inline zero-dep output")
-	}
-	if o.withFakecgo && o.mode != "inline" {
-		// Linkname mode keeps stock purego as a dependency and gets fakecgo from
-		// it; a second copy would be a duplicate definition of _cgo_init.
-		return fmt.Errorf("-with-fakecgo only applies to -mode=inline; linkname mode gets fakecgo from stock purego")
-	}
-	if o.withLoader && o.mode == "inline" {
-		// Inline mode emits its own dlfcn-backed Open/Sym/Close; copying ffi's
-		// purego-free loader on top of it would redeclare all three.
-		return fmt.Errorf("-with-loader only applies to -mode=linkname; inline mode always emits a loader")
-	}
-	if o.callgenConfig != "" && !o.withWrappers {
-		return fmt.Errorf("-callgen-config requires -with-wrappers")
-	}
-	if o.verify && o.dryRun {
-		// Both suppress the write, but -n prints what would be written and -verify
-		// compares against what is there; running them together says nothing.
-		return fmt.Errorf("-verify and -n are mutually exclusive")
+	for _, r := range flagRules {
+		if r.bad(*o) {
+			return errors.New(r.why)
+		}
 	}
 	return nil
 }
