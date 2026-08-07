@@ -67,6 +67,16 @@
 // error. -with-register is the opposite constraint — it requires purego — so the two
 // flags cannot be combined.
 //
+// -with-callbacks adds the inbound direction: purego's callbackasm1 trampoline per
+// architecture, a generated dispatch table sized by -max-callbacks, and a NewCallback
+// with purego's signature. It is off by default because a consumer that only calls out
+// of Go should not carry it. The trampoline re-enters Go through crosscall2, which the
+// ejected package does not define and cannot rename — runtime/cgo supplies it under
+// CGO_ENABLED=1 and fakecgo under 0, both by fixed name — so callbacks need one of
+// those two, exactly as the rest of inline mode does. Struct arguments and returns in
+// callbacks are refused at registration rather than misplaced at call time: they need
+// the by-value classification neither mode ejects.
+//
 // Every copied file carries a provenance banner naming the tmc/ffi and purego
 // versions it was cut against and the command that regenerates it. Re-running that
 // command with -verify compares the directory against upstream and exits non-zero
@@ -79,6 +89,7 @@
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
 //	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches]
 //	          [-with-loader] [-with-register] [-with-fakecgo]
+//	          [-with-callbacks [-max-callbacks 2000]]
 //	          [-with-conformance-tests=false]
 //	          [-purego-version <ver>] [-n] [-verify]
 package main
@@ -115,6 +126,13 @@ func main() {
 	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
 	flag.BoolVar(&opt.withFakecgo, "with-fakecgo", false,
 		"also vendor purego's internal/fakecgo into <o>/internal/fakecgo, so inline mode builds under CGO_ENABLED=0 (inline mode; the binary must then contain no other fakecgo)")
+	flag.BoolVar(&opt.withCallbacks, "with-callbacks", false,
+		"also vendor purego's callback trampoline and emit NewCallback, so C code can call back into "+
+			"Go through the ejected package (inline mode; needs runtime/cgo under CGO_ENABLED=1 or "+
+			"-with-fakecgo under 0, since the trampoline re-enters Go through crosscall2)")
+	flag.IntVar(&opt.maxCallbacks, "max-callbacks", defaultMaxCallbacks,
+		"number of entries in the generated callback dispatch table, which bounds how many callbacks "+
+			"may be registered (with -with-callbacks)")
 	flag.BoolVar(&opt.dryRun, "n", false, "print the file plan without writing anything")
 	flag.BoolVar(&opt.verify, "verify", false,
 		"check an existing ejected directory against upstream instead of writing: "+
@@ -149,6 +167,8 @@ type options struct {
 	withConformance bool
 	withRegister    bool
 	withFakecgo     bool
+	withCallbacks   bool
+	maxCallbacks    int
 	dryRun          bool
 	verify          bool
 }
@@ -221,6 +241,21 @@ var flagRules = []flagRule{{
 	why:     "-with-loader only applies to -mode=linkname; inline mode always emits a loader",
 	bad:     func(o options) bool { return o.withLoader && o.mode == "inline" },
 	example: options{mode: "inline", prefix: "x_", withLoader: true},
+}, {
+	// The callback path is vendored assembly plus the global symbols that go with
+	// it, which is the thing linkname mode exists not to carry: it reaches
+	// purego's trampoline by linkname and gets purego.NewCallback for free.
+	flags:   []string{"-with-callbacks", "-mode"},
+	why:     "-with-callbacks only applies to -mode=inline; linkname mode has purego.NewCallback",
+	bad:     func(o options) bool { return o.withCallbacks && o.mode != "inline" },
+	example: options{mode: "linkname", withCallbacks: true},
+}, {
+	// The table is generated at this size and the registry is bounded by it, so
+	// a table with no entries is a package whose NewCallback can only panic.
+	flags:   []string{"-max-callbacks", "-with-callbacks"},
+	why:     "-max-callbacks must be at least 1 with -with-callbacks",
+	bad:     func(o options) bool { return o.withCallbacks && o.maxCallbacks < 1 },
+	example: options{mode: "inline", prefix: "x_", withCallbacks: true},
 }, {
 	flags:   []string{"-callgen-config", "-with-wrappers"},
 	why:     "-callgen-config requires -with-wrappers",

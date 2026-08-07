@@ -386,6 +386,15 @@ func regenCommand(o options) string {
 	if o.withFakecgo {
 		args = append(args, "-with-fakecgo")
 	}
+	if o.withCallbacks {
+		args = append(args, "-with-callbacks")
+		// The table size only appears when it was asked for. A default-sized
+		// table regenerates identically either way, and the shorter command is
+		// the one a reader can check against the flag's documented default.
+		if o.maxCallbacks != defaultMaxCallbacks {
+			args = append(args, fmt.Sprintf("-max-callbacks %d", o.maxCallbacks))
+		}
+	}
 	if !o.withConformance {
 		args = append(args, "-with-conformance-tests=false")
 	}
@@ -667,11 +676,22 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 		if err != nil {
 			return nil, err
 		}
-		kept, err := vendorcore.SliceTrampoline(src)
+		// On amd64 callbackasm1 lives below the syscallX trampoline in this same
+		// file, and the default slice cuts it off. -with-callbacks keeps it: that
+		// is the whole of the amd64 half of vendoring the callback trampoline.
+		// arm64's lives in a different file entirely, handled in planCallbacks.
+		slice := vendorcore.SliceTrampoline
+		if o.withCallbacks {
+			slice = vendorcore.SliceTrampolineWithCallbacks
+		}
+		kept, err := slice(src)
 		if err != nil {
 			return nil, fmt.Errorf("slice purego %s: %w", upstream, err)
 		}
 		note := "purego syscallX trampoline, prefixed for inline ffi-eject output."
+		if o.withCallbacks {
+			note = "purego syscallX and callbackasm1 trampolines, prefixed for inline ffi-eject output."
+		}
 		origin := "slice:" + filepath.Join(puregoSrc, upstream)
 		if patched {
 			note += " " + patchNote(upstream)
@@ -717,6 +737,14 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 		origin:  stubsOrigin,
 		content: inlineHeader(puregoVersion, stubsNote) + "\n" + vendorcore.ApplyPrefix(o.prefix, stubsSrc),
 	})
+
+	if o.withCallbacks {
+		cb, err := planCallbacks(o, puregoSrc, puregoVersion, patches, seenHeaders)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cb...)
+	}
 
 	out = append(out,
 		plannedFile{name: "dispatch_inline.go", origin: "emit:inline-dispatch", content: emitDispatchInline(o.pkg)},

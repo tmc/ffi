@@ -85,9 +85,15 @@ var regenSetters = map[string]func(*options){
 	"withConformance": func(o *options) { o.withConformance = false },
 	"withRegister":    func(o *options) { o.withRegister = true },
 	"withFakecgo":     func(o *options) { o.withFakecgo = true },
+	"withCallbacks":   func(o *options) { o.withCallbacks = true },
+	"maxCallbacks":    func(o *options) { o.maxCallbacks = 64 },
 }
 
 // regenPrereq holds the flags a field cannot be set without.
 var regenPrereq = map[string]func(*options){
 	"callgenConfig": func(o *options) { o.withWrappers = true },
+	// -max-callbacks sizes the generated table and is meaningless without the
+	// flag that emits it, so the baseline it is compared against is a
+	// default-sized -with-callbacks eject rather than one with no callbacks.
+	"maxCallbacks": func(o *options) { o.withCallbacks = true; o.maxCallbacks = defaultMaxCallbacks },
 }
