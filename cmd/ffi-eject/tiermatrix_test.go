@@ -39,12 +39,19 @@ func TestTierMatrixBuilds(t *testing.T) {
 		mode         string
 		withLoader   bool
 		withRegister bool
+		withFakecgo  bool
+		// cgo lists the CGO_ENABLED settings this combination must type-check
+		// under. It is per-case rather than global because the modes differ in
+		// which settings they support at all: inline mode without -with-fakecgo
+		// has no cgo=0 bootstrap and says so at init.
+		cgo []string
 	}{
-		{name: "linkname", mode: "linkname"},
-		{name: "linkname_loader", mode: "linkname", withLoader: true},
-		{name: "linkname_register", mode: "linkname", withRegister: true},
-		{name: "linkname_loader_register", mode: "linkname", withLoader: true, withRegister: true},
-		{name: "inline", mode: "inline"},
+		{name: "linkname", mode: "linkname", cgo: []string{"0", "1"}},
+		{name: "linkname_loader", mode: "linkname", withLoader: true, cgo: []string{"0", "1"}},
+		{name: "linkname_register", mode: "linkname", withRegister: true, cgo: []string{"0", "1"}},
+		{name: "linkname_loader_register", mode: "linkname", withLoader: true, withRegister: true, cgo: []string{"0", "1"}},
+		{name: "inline", mode: "inline", cgo: []string{"1"}},
+		{name: "inline_fakecgo", mode: "inline", withFakecgo: true, cgo: []string{"0", "1"}},
 	}
 
 	for _, tc := range cases {
@@ -66,6 +73,7 @@ func TestTierMatrixBuilds(t *testing.T) {
 				withConformance: true,
 				withLoader:      tc.withLoader,
 				withRegister:    tc.withRegister,
+				withFakecgo:     tc.withFakecgo,
 			}
 			if tc.mode == "inline" {
 				o.prefix = "ejm"
@@ -81,10 +89,15 @@ func TestTierMatrixBuilds(t *testing.T) {
 				t.Fatalf("eject: %v", err)
 			}
 
-			cmd := exec.Command("go", "vet", "-mod=mod", "./...")
-			cmd.Dir = dir
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("go vet: %v\n%s", err, out)
+			for _, cgo := range tc.cgo {
+				t.Run("cgo"+cgo, func(t *testing.T) {
+					cmd := exec.Command("go", "vet", "-mod=mod", "./...")
+					cmd.Dir = dir
+					cmd.Env = append(os.Environ(), "CGO_ENABLED="+cgo)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("go vet with CGO_ENABLED=%s: %v\n%s", cgo, err, out)
+					}
+				})
 			}
 
 			if tc.mode == "inline" {

@@ -330,7 +330,7 @@ func assertPrefixedDynamicImport(t *testing.T, name string) {
 	}
 }
 
-func repoRoot(t *testing.T) string {
+func repoRoot(t testing.TB) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
@@ -339,7 +339,7 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
-func writeFile(t *testing.T, name, content string) {
+func writeFile(t testing.TB, name, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
 		t.Fatal(err)
@@ -627,7 +627,7 @@ func TestConformanceTiersMatchEjectedSet(t *testing.T) {
 	off.withConformance = false
 	for name := range names(off) {
 		if strings.HasPrefix(name, "conformance_") {
-			t.Errorf("-with-conformance=false still emitted %s", name)
+			t.Errorf("-with-conformance-tests=false still emitted %s", name)
 		}
 	}
 }
