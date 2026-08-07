@@ -174,3 +174,30 @@ func TestRenameIncludes(t *testing.T) {
 		t.Errorf("local include not renamed:\n%s", got)
 	}
 }
+
+// TestNeverPrefixedSurvivesGlobalSyms checks the crosscall2 exemption is an
+// exemption and not an accident of crosscall2 being absent from GlobalSyms.
+//
+// The exemption defends against one specific future edit: adding crosscall2 to
+// the rename list, which reads as an obvious omission — it is a global symbol the
+// vendored callback trampoline names, so it looks exactly like the others. It is
+// not. runtime/cgo supplies it under CGO_ENABLED=1 and fakecgo under 0, both by
+// fixed name, so renaming it disconnects the return path into Go rather than
+// relocating it. The test adds it to GlobalSyms on purpose and asserts the pass
+// still leaves it alone.
+func TestNeverPrefixedSurvivesGlobalSyms(t *testing.T) {
+	saved := GlobalSyms
+	t.Cleanup(func() { GlobalSyms = saved })
+	GlobalSyms = append(append([]string{}, saved...), "crosscall2")
+
+	const in = `TEXT callbackasm1(SB), NOSPLIT|NOFRAME, $0
+	BL crosscall2(SB)
+`
+	got := ApplyPrefix("fork_", in)
+	if !strings.Contains(got, "TEXT fork_callbackasm1(SB)") {
+		t.Errorf("callbackasm1 was not prefixed:\n%s", got)
+	}
+	if strings.Contains(got, "fork_crosscall2") {
+		t.Errorf("crosscall2 was prefixed despite NeverPrefixed:\n%s", got)
+	}
+}

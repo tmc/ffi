@@ -29,10 +29,33 @@ import (
 // The cgo_import_dynamic names (purego_dlopen, purego_error, ...) do not strictly
 // collide — duplicate dynamic imports dedupe — but they are renamed too, so a
 // fork's object files name nothing "purego".
+// callbackasm and callbackasm1 are ejected only with -with-callbacks, but they
+// belong on this list unconditionally: it is a list of names that ARE global when
+// present, and a copy that does not contain them is unaffected by a rename that
+// matches nothing. Both are safe to rename because nothing outside the ejected
+// package resolves them — the dispatch table branches to callbackasm1 by name,
+// callbackasm1 computes the table base from callbackasm, and the Go half reaches
+// callbackasm through a //go:linkname this same pass rewrites. That is what
+// separates them from crosscall2 below.
 var GlobalSyms = []string{
 	"syscallX",
+	"callbackasm", "callbackasm1",
 	"dlopen", "dlsym", "dlerror", "dlclose",
 	"purego_dlopen", "purego_dlsym", "purego_dlerror", "purego_dlclose", "purego_error",
+}
+
+// NeverPrefixed are symbols on the vendored path that the ejected package does not
+// own, so a prefix would not relocate them but disconnect them.
+//
+// crosscall2 is the whole list. The callback trampoline ends by calling it to
+// re-enter Go, and it is supplied from outside: by runtime/cgo under
+// CGO_ENABLED=1, and by fakecgo (which hands it to the runtime through
+// runtime.set_crosscall2) under CGO_ENABLED=0. Both provide it under that exact
+// name. The exemption is checked here rather than relied on as an absence from
+// GlobalSyms, because the absence is invisible — a future edit that adds
+// crosscall2 to the rename list would look reasonable and break both cgo modes.
+var NeverPrefixed = map[string]bool{
+	"crosscall2": true,
 }
 
 // ApplyPrefix renames every symbol in GlobalSyms in asm or Go source to
@@ -55,6 +78,9 @@ func ApplyPrefix(prefix, s string) string {
 			lines[i] = prefixDynamicImport(prefix, ln)
 		} else {
 			for _, sym := range GlobalSyms {
+				if NeverPrefixed[sym] {
+					continue
+				}
 				lines[i] = ReplaceWholeWord(lines[i], sym, prefix+sym)
 			}
 		}
@@ -107,7 +133,18 @@ func isSymChar(c byte) bool {
 // its own provenance header) and everything from TEXT callbackasm onward. It
 // errors if TEXT syscallX is absent, so an upstream rename fails loudly rather
 // than emitting an empty trampoline.
-func SliceTrampoline(s string) (string, error) {
+func SliceTrampoline(s string) (string, error) { return sliceTrampoline(s, true) }
+
+// SliceTrampolineWithCallbacks is SliceTrampoline without the callbackasm cut: it
+// keeps the file from its //go:build line to the end, so the callback trampoline
+// travels with the syscallX one. It is what -with-callbacks needs on amd64, where
+// callbackasm1 lives in the same file the cut was made to exclude.
+//
+// It still requires TEXT syscallX, so an upstream rename fails the same way in
+// both modes rather than only in the one that happens to be exercised.
+func SliceTrampolineWithCallbacks(s string) (string, error) { return sliceTrampoline(s, false) }
+
+func sliceTrampoline(s string, cutAtCallbackasm bool) (string, error) {
 	lines := strings.Split(s, "\n")
 
 	// Find the build-tag line to start from (skip the SPDX preamble; the caller
@@ -126,7 +163,7 @@ func SliceTrampoline(s string) (string, error) {
 		if strings.HasPrefix(lines[i], "TEXT syscallX(SB)") {
 			sawSyscallX = true
 		}
-		if strings.HasPrefix(lines[i], "TEXT callbackasm") {
+		if cutAtCallbackasm && strings.HasPrefix(lines[i], "TEXT callbackasm") {
 			end = i
 			break
 		}
