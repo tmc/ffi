@@ -123,12 +123,17 @@ func (ts *targetSet) isAll() bool {
 // listTemplate asks go list for every file the build would actually use for the
 // GOOS/GOARCH in the environment. HFiles is what carries the vendored assembly
 // headers; the test files are what carries the conformance suite.
-const listTemplate = `{{range .GoFiles}}{{.}}
-{{end}}{{range .CgoFiles}}{{.}}
-{{end}}{{range .SFiles}}{{.}}
-{{end}}{{range .HFiles}}{{.}}
-{{end}}{{range .TestGoFiles}}{{.}}
-{{end}}{{range .XTestGoFiles}}{{.}}
+//
+// Each name is emitted with its package directory, because the plan is no longer
+// a single package: -with-fakecgo puts a second one under internal/fakecgo, and a
+// bare basename could not tell the two apart. prune relativizes the directory
+// against the scratch module to recover the plan's own file name.
+const listTemplate = `{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}
+{{end}}{{range .CgoFiles}}{{$d}}/{{.}}
+{{end}}{{range .SFiles}}{{$d}}/{{.}}
+{{end}}{{range .HFiles}}{{$d}}/{{.}}
+{{end}}{{range .TestGoFiles}}{{$d}}/{{.}}
+{{end}}{{range .XTestGoFiles}}{{$d}}/{{.}}
 {{end}}`
 
 // prune drops planned files that no selected target builds.
@@ -155,6 +160,13 @@ func (ts *targetSet) prune(plan []plannedFile) ([]plannedFile, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
+	// go list reports resolved directories, and the system temp dir is a symlink on
+	// macOS (/var -> /private/var). Resolving here keeps the paths it prints
+	// relativizable against this one; without it every file looks unclaimed and the
+	// prune drops the whole plan.
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module ffiejectplan\n\ngo 1.23\n"), 0o644); err != nil {
 		return nil, err
@@ -163,7 +175,11 @@ func (ts *targetSet) prune(plan []plannedFile) ([]plannedFile, error) {
 		if f.content == "" || !isBuildInput(f.name) {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.content), 0o644); err != nil {
+		dst := filepath.Join(dir, f.name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(dst, []byte(f.content), 0o644); err != nil {
 			return nil, err
 		}
 	}
@@ -174,15 +190,21 @@ func (ts *targetSet) prune(plan []plannedFile) ([]plannedFile, error) {
 		for _, cgo := range []string{"0", "1"} {
 			// -e so a configuration that matches no Go files reports itself
 			// instead of failing the run; that is a real answer, not an error.
-			cmd := exec.Command("go", "list", "-e", "-f", listTemplate, ".")
+			cmd := exec.Command("go", "list", "-e", "-f", listTemplate, "./...")
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED="+cgo)
 			out, err := cmd.Output()
 			if err != nil {
 				return nil, fmt.Errorf("go list for %s (CGO_ENABLED=%s): %w", target, cgo, err)
 			}
-			for _, name := range strings.Fields(string(out)) {
-				keep[name] = true
+			for _, abs := range strings.Fields(string(out)) {
+				// go list reports absolute paths; the plan names files relative to
+				// the output directory, which is what the scratch module mirrors.
+				name, err := filepath.Rel(dir, abs)
+				if err != nil {
+					continue
+				}
+				keep[filepath.ToSlash(name)] = true
 			}
 		}
 	}
