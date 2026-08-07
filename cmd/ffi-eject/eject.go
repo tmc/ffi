@@ -378,7 +378,7 @@ func regenCommand(o options) string {
 		args = append(args, "-with-register")
 	}
 	if !o.withConformance {
-		args = append(args, "-with-conformance=false")
+		args = append(args, "-with-conformance-tests=false")
 	}
 	return strings.Join(args, " ")
 }
@@ -736,11 +736,39 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 		})
 	}
 
+	cgo0Note := "CGO_ENABLED=1 bootstrap for runtime.cgocall. CGO_ENABLED=0 fakecgo is not vendored."
+	if o.withFakecgo {
+		cgo0Note = "CGO_ENABLED=1 bootstrap for runtime.cgocall. CGO_ENABLED=0 uses the vendored " + fakecgoDir + "."
+	}
 	out = append(out,
-		plannedFile{name: "vendor_cgo.go", origin: "emit:inline-cgo", content: inlineHeader(puregoVersion, "CGO_ENABLED=1 bootstrap for runtime.cgocall. CGO_ENABLED=0 fakecgo is not vendored.") + "\n" + emitVendorCgo(o.pkg)},
-		plannedFile{name: "vendor_cgo0_stub.go", origin: "emit:inline-cgo0-stub", content: emitInlineCgoZeroStub(o.pkg)},
+		plannedFile{name: "vendor_cgo.go", origin: "emit:inline-cgo", content: inlineHeader(puregoVersion, cgo0Note) + "\n" + emitVendorCgo(o.pkg)},
 	)
-	return out, nil
+
+	if !o.withFakecgo {
+		// The guard and the vendored bootstrap are alternatives: the stub exists to
+		// turn a missing fakecgo into a clear init-time panic, and with -with-fakecgo
+		// there is no longer anything missing. Emitting both would panic at init in
+		// exactly the configuration the flag was passed to support.
+		out = append(out,
+			plannedFile{name: "vendor_cgo0_stub.go", origin: "emit:inline-cgo0-stub", content: emitInlineCgoZeroStub(o.pkg)},
+		)
+		return out, nil
+	}
+
+	fakecgoFiles, err := planFakecgo(puregoSrc, puregoVersion)
+	if err != nil {
+		return nil, err
+	}
+	importPath, err := ejectedImportPath(o)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the ejected package's import path (needed by -with-fakecgo for the blank import): %w", err)
+	}
+	out = append(out, plannedFile{
+		name:    "vendor_fakecgo_import.go",
+		origin:  "emit:inline-fakecgo-import",
+		content: emitFakecgoImport(o.pkg, importPath),
+	})
+	return append(out, fakecgoFiles...), nil
 }
 
 func inlineHeader(puregoVersion, note string) string {
@@ -781,12 +809,19 @@ FreeBSD, and NetBSD dynamic-import files are emitted with build tags for future
 validation, but they are not claimed supported until a coexistence test links and
 runs there.
 
-Inline mode requires CGO_ENABLED=1. It vendors the syscall trampoline and dlfcn
-loader but not purego's fakecgo, so under CGO_ENABLED=0 there is no runtime.cgocall
-bootstrap; the emitted vendor_cgo0_stub.go panics at init in that configuration with
-a pointer to the fix. For a CGO_ENABLED=0 build use linkname mode, which brings stock
-purego's fakecgo. Vendoring fakecgo into inline mode to lift this restriction is a
-tracked follow-up.
+By default inline mode requires CGO_ENABLED=1. It vendors the syscall trampoline and
+dlfcn loader but not purego's fakecgo, so under CGO_ENABLED=0 there is no
+runtime.cgocall bootstrap; the emitted vendor_cgo0_stub.go panics at init in that
+configuration with a pointer to the fix.
+
+-with-fakecgo lifts that restriction by vendoring purego's internal/fakecgo into
+internal/fakecgo, which replaces the stub. Unlike the trampoline, that copy is not
+symbol-prefixed and cannot be: the Go runtime resolves _cgo_init, runtime.iscgo and
+runtime.set_crosscall2 by fixed name, so prefixing them disconnects the bootstrap
+rather than relocating it. A binary therefore holds exactly one fakecgo, and an
+ejected package built with this flag cannot coexist with stock purego — the link
+fails with a duplicated-definition error naming the symbol. For a CGO_ENABLED=0
+build that keeps purego as a dependency, use linkname mode instead.
 %s%s`, puregoVersion, targets.readmeSection(), patches.readmeSection())
 }
 

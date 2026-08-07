@@ -58,6 +58,15 @@
 // purego.Dlopen/Dlsym and never call them; the reflection tier is opt-in via
 // -with-register on the same principle.
 //
+// Inline mode builds under CGO_ENABLED=1 unless -with-fakecgo also vendors purego's
+// cgo bootstrap into internal/fakecgo. That copy is deliberately not symbol-prefixed
+// and cannot be: the Go runtime resolves _cgo_init, runtime.iscgo and
+// runtime.set_crosscall2 by fixed name, so a prefix would disconnect the bootstrap
+// rather than relocate it. One binary therefore holds exactly one fakecgo, and
+// linking such a package beside stock purego fails with a duplicated-definition
+// error. -with-register is the opposite constraint — it requires purego — so the two
+// flags cannot be combined.
+//
 // Every copied file carries a provenance banner naming the tmc/ffi and purego
 // versions it was cut against and the command that regenerates it. Re-running that
 // command with -verify compares the directory against upstream and exits non-zero
@@ -69,7 +78,8 @@
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
 //	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches]
-//	          [-with-loader] [-with-register] [-with-conformance-tests=false]
+//	          [-with-loader] [-with-register] [-with-fakecgo]
+//	          [-with-conformance-tests=false]
 //	          [-purego-version <ver>] [-n] [-verify]
 package main
 
@@ -102,6 +112,8 @@ func main() {
 			"(linkname mode only)")
 	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
 	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
+	flag.BoolVar(&opt.withFakecgo, "with-fakecgo", false,
+		"also vendor purego's internal/fakecgo into <o>/internal/fakecgo, so inline mode builds under CGO_ENABLED=0 (inline mode; the binary must then contain no other fakecgo)")
 	flag.BoolVar(&opt.dryRun, "n", false, "print the file plan without writing anything")
 	flag.BoolVar(&opt.verify, "verify", false,
 		"check an existing ejected directory against upstream instead of writing: "+
@@ -135,6 +147,7 @@ type options struct {
 	withLoader      bool
 	withConformance bool
 	withRegister    bool
+	withFakecgo     bool
 	dryRun          bool
 	verify          bool
 }
@@ -168,6 +181,11 @@ func (o *options) validate() error {
 	}
 	if o.mode == "inline" && o.withRegister {
 		return fmt.Errorf("-with-register is incompatible with -mode=inline zero-dep output")
+	}
+	if o.withFakecgo && o.mode != "inline" {
+		// Linkname mode keeps stock purego as a dependency and gets fakecgo from
+		// it; a second copy would be a duplicate definition of _cgo_init.
+		return fmt.Errorf("-with-fakecgo only applies to -mode=inline; linkname mode gets fakecgo from stock purego")
 	}
 	if o.withLoader && o.mode == "inline" {
 		// Inline mode emits its own dlfcn-backed Open/Sym/Close; copying ffi's

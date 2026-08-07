@@ -169,6 +169,16 @@ repository root does not work** — the root module does not contain that packag
   linux/freebsd/netbsd loaders are there for build coverage and their coexistence is
   not yet proven. Higher maintenance than `linkname`.
 
+  Inline mode builds under `CGO_ENABLED=1` only, because it does not vendor purego's
+  cgo bootstrap; the emitted `vendor_cgo0_stub.go` says so at init. Pass
+  `-with-fakecgo` to vendor `internal/fakecgo` as well and lift that restriction.
+  That copy is deliberately **not** symbol-prefixed — the Go runtime resolves
+  `_cgo_init`, `runtime.iscgo` and `runtime.set_crosscall2` by fixed name, so a
+  prefix would disconnect the bootstrap instead of relocating it. One binary
+  therefore holds exactly one fakecgo: linking such a package alongside stock purego
+  fails with a duplicated-definition error. If you need `CGO_ENABLED=0` *and* a
+  purego dependency, use `linkname` mode, which gets fakecgo from purego itself.
+
 ### What gets ejected
 
 The default set is the call bridge only: the funnel, the dispatch seam, the
