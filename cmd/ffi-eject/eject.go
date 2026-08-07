@@ -365,6 +365,12 @@ func regenCommand(o options) string {
 	if o.prefix != "" {
 		args = append(args, "-prefix "+o.prefix)
 	}
+	if o.targets != "" {
+		args = append(args, "-target "+o.targets)
+	}
+	if o.patchDir != "" {
+		args = append(args, "-patch "+relToMod(o, o.patchDir))
+	}
 	if o.withWrappers {
 		args = append(args, "-with-wrappers")
 		if o.callgenConfig != "" {
@@ -376,6 +382,9 @@ func regenCommand(o options) string {
 	}
 	if o.withRegister {
 		args = append(args, "-with-register")
+	}
+	if o.withFakecgo {
+		args = append(args, "-with-fakecgo")
 	}
 	if !o.withConformance {
 		args = append(args, "-with-conformance-tests=false")

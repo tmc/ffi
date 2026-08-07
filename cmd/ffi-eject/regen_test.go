@@ -1,0 +1,93 @@
+package main
+
+import (
+	"reflect"
+	"testing"
+)
+
+// regenExempt lists options fields that must NOT appear in the regenerate command.
+//
+// -src and -mod resolve where to read from and vary by checkout, so baking one
+// checkout's paths into a banner other people read is worse than omitting them.
+// -purego-version is already on its own banner line. -n and -verify do not write
+// the files the banner is in.
+var regenExempt = map[string]bool{
+	"src":           true,
+	"mod":           true,
+	"puregoVersion": true,
+	"dryRun":        true,
+	"verify":        true,
+}
+
+// TestRegenCommandNamesEveryFileAffectingFlag checks the provenance banner's
+// regenerate line reproduces the tree it is stamped into.
+//
+// The banner tells a reader "re-run this command with -verify", and the doc
+// comment on -verify makes that the supported way to gate CI on drift. A flag
+// missing from the line therefore does not merely mislead: the command a
+// consumer copies out of their own tree regenerates a DIFFERENT eject, and
+// -verify reports drift that is really the banner being wrong. -target, -patch
+// and -with-fakecgo were all missing this way.
+//
+// The field names come from reflection and the mutations from regenSetters, so a
+// field added to options with no entry in either map fails this test rather than
+// being silently skipped — a list of flags maintained by hand is exactly the
+// thing that was already out of date. The setters are written out because
+// options' fields are unexported and reflect cannot assign them.
+func TestRegenCommandNamesEveryFileAffectingFlag(t *testing.T) {
+	base := options{out: "internal/ffi", pkg: "ffi", mode: "linkname", withConformance: true}
+
+	t.Run("everyFieldIsClassified", func(t *testing.T) {
+		fields := reflect.TypeOf(base)
+		for i := range fields.NumField() {
+			name := fields.Field(i).Name
+			if !regenExempt[name] && regenSetters[name] == nil {
+				t.Errorf("options.%s is neither exempt nor mutated: add it to regenSetters "+
+					"if it changes the emitted files, or to regenExempt if it does not", name)
+			}
+		}
+	})
+
+	for name, set := range regenSetters {
+		t.Run(name, func(t *testing.T) {
+			// Compare against the field's own prerequisite rather than the shared
+			// baseline: -callgen-config is only legal with -with-wrappers, and
+			// against the bare baseline the wrappers flag alone would change the
+			// command, so the subtest would pass with -callgen-config dropped.
+			before := base
+			if prereq := regenPrereq[name]; prereq != nil {
+				prereq(&before)
+			}
+			baseline := regenCommand(before)
+
+			mutated := before
+			set(&mutated)
+			if got := regenCommand(mutated); got == baseline {
+				t.Errorf("setting options.%s did not change the regenerate command:\n%s\n"+
+					"the banner would tell a reader to run a command that rebuilds a different tree", name, got)
+			}
+		})
+	}
+}
+
+// regenSetters gives each file-affecting options field a value that must show up
+// in the regenerate command.
+var regenSetters = map[string]func(*options){
+	"out":             func(o *options) { o.out = "other/ffi" },
+	"pkg":             func(o *options) { o.pkg = "other" },
+	"mode":            func(o *options) { o.mode = "inline" },
+	"prefix":          func(o *options) { o.prefix = "x_" },
+	"patchDir":        func(o *options) { o.patchDir = "./p" },
+	"targets":         func(o *options) { o.targets = "darwin/arm64" },
+	"withWrappers":    func(o *options) { o.withWrappers = true },
+	"callgenConfig":   func(o *options) { o.callgenConfig = "m.json" },
+	"withLoader":      func(o *options) { o.withLoader = true },
+	"withConformance": func(o *options) { o.withConformance = false },
+	"withRegister":    func(o *options) { o.withRegister = true },
+	"withFakecgo":     func(o *options) { o.withFakecgo = true },
+}
+
+// regenPrereq holds the flags a field cannot be set without.
+var regenPrereq = map[string]func(*options){
+	"callgenConfig": func(o *options) { o.withWrappers = true },
+}
