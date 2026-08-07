@@ -144,7 +144,7 @@ func conformanceFiles(o options) []string {
 func planConformance(o options, src string) ([]plannedFile, error) {
 	importPath, err := ejectedImportPath(o)
 	if err != nil {
-		return nil, fmt.Errorf("resolve the ejected package's import path (pass -with-conformance=false to skip the suite): %w", err)
+		return nil, fmt.Errorf("resolve the ejected package's import path (pass -with-conformance-tests=false to skip the suite): %w", err)
 	}
 	var plan []plannedFile
 	for _, name := range conformanceFiles(o) {

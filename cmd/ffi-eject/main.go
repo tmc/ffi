@@ -51,7 +51,7 @@
 // ffitest package, retargeted at the copy), so drift is caught behaviorally rather
 // than only by comparing bytes with upstream: a hash says a file changed, the suite
 // says whether anything broke. Only the tiers actually ejected are emitted. Pass
-// -with-conformance=false to skip it.
+// -with-conformance-tests=false to skip it.
 //
 // The ejected set is the call bridge only. Open/Sym/Close are opt-in via
 // -with-loader (linkname mode), because consumers typically resolve symbols with
@@ -69,7 +69,7 @@
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
 //	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches]
-//	          [-with-loader] [-with-register] [-with-conformance=false]
+//	          [-with-loader] [-with-register] [-with-conformance-tests=false]
 //	          [-purego-version <ver>] [-n] [-verify]
 package main
 
@@ -96,7 +96,7 @@ func main() {
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
-	flag.BoolVar(&opt.withConformance, "with-conformance", true,
+	flag.BoolVar(&opt.withConformance, "with-conformance-tests", true,
 		"emit the tmc/ffi conformance suite into the ejected package, so the copy is "+
 			"checked behaviorally rather than only by comparing bytes with upstream "+
 			"(linkname mode only)")

@@ -191,7 +191,7 @@ directory. Ejected code is a copy and can drift, and comparing bytes with upstre
 only tells you a file changed; the suite tells you whether anything broke, and does
 not confuse an intentional local edit for a regression. Only the tiers actually
 ejected are emitted, since a test for an absent tier fails to build rather than
-reporting drift. Pass `-with-conformance=false` to skip it.
+reporting drift. Pass `-with-conformance-tests=false` to skip it.
 
 This works because `ffitest` is black-box by construction: every test names only
 exported identifiers, so retargeting a copy is a matter of repointing one import.
