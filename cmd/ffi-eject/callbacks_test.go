@@ -291,6 +291,14 @@ const callbackApplyC = "int apply(int (*f)(int), int x) { return f(x); }\n"
 // cgo"), and the cgo=0 half of these tests is the half that most needs to run.
 func newCallbackModule(t *testing.T, name string, maxCB int, withFakecgo bool) string {
 	t.Helper()
+	return newCallbackModuleC(t, name, maxCB, withFakecgo, callbackApplyC)
+}
+
+// newCallbackModuleC is newCallbackModule with the C source as a parameter and a
+// testing.TB receiver, so the benchmark harness in callbacks_bench_test.go can
+// build a different library into the same module shape.
+func newCallbackModuleC(t testing.TB, name string, maxCB int, withFakecgo bool, csrcText string) string {
+	t.Helper()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"),
 		"module example.com/"+name+"\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+patchTestPuregoVersion+"\n")
@@ -301,7 +309,7 @@ func newCallbackModule(t *testing.T, name string, maxCB int, withFakecgo bool) s
 	}
 
 	csrc := filepath.Join(t.TempDir(), "apply.c")
-	writeFile(t, csrc, callbackApplyC)
+	writeFile(t, csrc, csrcText)
 	lib := filepath.Join(dir, "libapply.dylib")
 	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, csrc).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
