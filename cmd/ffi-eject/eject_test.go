@@ -136,6 +136,7 @@ func main() {
 	}
 	fmt.Printf("purego=%v fork=%v\n", h != 0, fork.Call0Float32x2(fn, 2, 10))
 }
+
 `)
 	cmd := exec.Command("go", "run", "-mod=mod", ".")
 	cmd.Dir = dir
@@ -146,6 +147,69 @@ func main() {
 	}
 	if got := string(out); !strings.Contains(got, "purego=true fork=1024") {
 		t.Fatalf("inline coexistence output = %q, want purego=true fork=1024", got)
+	}
+}
+
+// TestInlineConformanceABIGuardRuns proves the inline conformance ABI guard
+// resolves its fixture through the ejected loader and executes the vendored
+// trampoline. A plan or vet test cannot catch a broken dispatch path here.
+func TestInlineConformanceABIGuardRuns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the ABI conformance guard builds a Unix shared library")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("cc not found")
+	}
+
+	repo := repoRoot(t)
+	dir := t.TempDir()
+	const puregoVersion = "v0.11.0-alpha.6"
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/inlineabiguard\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
+	download := exec.Command("go", "mod", "download", puregoPath)
+	download.Dir = dir
+	if out, err := download.CombinedOutput(); err != nil {
+		t.Fatalf("go mod download: %v\n%s", err, out)
+	}
+
+	out := filepath.Join(dir, "internal", "ffi")
+	if err := run(options{
+		src: repo, mod: dir, out: out, pkg: "ffi", mode: "inline", prefix: "abi_",
+		puregoVersion: puregoVersion, withConformance: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "conformance_abi_guard_test.go")); err != nil {
+		t.Fatalf("inline eject did not emit the ABI conformance guard: %v", err)
+	}
+
+	runGuard := func() ([]byte, error) {
+		cmd := exec.Command("go", "test", "-mod=mod", "-run", "^TestABI(Reuse|AllocBudget)$", "-count=1", "./internal/ffi")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=1")
+		return cmd.CombinedOutput()
+	}
+	if got, err := runGuard(); err != nil {
+		t.Fatalf("inline ABI conformance guard: %v\n%s", err, got)
+	}
+
+	// Positive control: corrupt the ejected funnel after the package has passed.
+	// The ABI guard must then fail at run time, proving this gate is not merely
+	// compiling a test that never reaches the vendored trampoline.
+	path := filepath.Join(out, "dispatch_inline.go")
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needle := "r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1"
+	if !strings.Contains(string(src), needle) {
+		t.Fatalf("positive-control needle missing from %s", path)
+	}
+	broken := strings.Replace(string(src), needle, "r1, r2, r3, rf1 = 0, 0, 0, 0", 1)
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runGuard(); err == nil {
+		t.Fatalf("corrupted ejected funnel passed the ABI conformance guard:\n%s", got)
 	}
 }
 

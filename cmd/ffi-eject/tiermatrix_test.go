@@ -35,11 +35,12 @@ func TestTierMatrixBuilds(t *testing.T) {
 	// Inline mode always emits its own loader and rejects the reflection tier, so it
 	// contributes exactly one combination rather than four.
 	cases := []struct {
-		name         string
-		mode         string
-		withLoader   bool
-		withRegister bool
-		withFakecgo  bool
+		name          string
+		mode          string
+		withLoader    bool
+		withRegister  bool
+		withFakecgo   bool
+		withCallbacks bool
 		// cgo lists the CGO_ENABLED settings this combination must type-check
 		// under. It is per-case rather than global because the modes differ in
 		// which settings they support at all: inline mode without -with-fakecgo
@@ -52,6 +53,8 @@ func TestTierMatrixBuilds(t *testing.T) {
 		{name: "linkname_loader_register", mode: "linkname", withLoader: true, withRegister: true, cgo: []string{"0", "1"}},
 		{name: "inline", mode: "inline", cgo: []string{"1"}},
 		{name: "inline_fakecgo", mode: "inline", withFakecgo: true, cgo: []string{"0", "1"}},
+		{name: "inline_callbacks", mode: "inline", withCallbacks: true, cgo: []string{"1"}},
+		{name: "inline_fakecgo_callbacks", mode: "inline", withFakecgo: true, withCallbacks: true, cgo: []string{"0", "1"}},
 	}
 
 	for _, tc := range cases {
@@ -74,9 +77,13 @@ func TestTierMatrixBuilds(t *testing.T) {
 				withLoader:      tc.withLoader,
 				withRegister:    tc.withRegister,
 				withFakecgo:     tc.withFakecgo,
+				withCallbacks:   tc.withCallbacks,
 			}
 			if tc.mode == "inline" {
 				o.prefix = "ejm"
+				if tc.withCallbacks {
+					o.maxCallbacks = defaultMaxCallbacks
+				}
 				// Inline reads purego's source, so the module must be in the cache,
 				// not merely required.
 				dl := exec.Command("go", "mod", "download", puregoPath)

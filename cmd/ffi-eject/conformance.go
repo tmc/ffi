@@ -48,13 +48,12 @@ var (
 	}
 
 	// conformancePurego lists the core files that import purego directly. Inline
-	// mode vendors the trampoline and has no purego module, so it receives the rest
-	// of the core suite without these. abi_guard_test.go resolves its symbols
-	// through purego.Dlopen; an inline-mode equivalent would go through the vendored
-	// loader instead, and does not exist yet.
+	// mode vendors the trampoline and has no purego module, so it replaces
+	// buildsym_test.go with a loader-backed equivalent. abi_guard_test.go itself
+	// imports only ffi and uses buildSym, so it works unchanged with that
+	// replacement and must remain in the inline suite.
 	conformancePurego = map[string]bool{
-		"abi_guard_test.go": true,
-		"buildsym_test.go":  true,
+		"buildsym_test.go": true,
 	}
 )
 
