@@ -179,6 +179,21 @@ repository root does not work** — the root module does not contain that packag
   fails with a duplicated-definition error. If you need `CGO_ENABLED=0` *and* a
   purego dependency, use `linkname` mode, which gets fakecgo from purego itself.
 
+  The choices below are the valid rows in `TestTierMatrixBuilds`; they are not
+  intended as a list of future configurations.
+
+  | mode and options | supported `CGO_ENABLED` | reflection tier | can drop purego? | inbound callbacks |
+  | --- | --- | --- | --- | --- |
+  | `linkname` | `0`, `1` | `-with-register` if needed | no | use `purego.NewCallback` |
+  | `linkname -with-register` | `0`, `1` | included | no | use `purego.NewCallback` |
+  | `inline -prefix name_` | `1` | unavailable | yes | add `-with-callbacks` |
+  | `inline -prefix name_ -with-fakecgo` | `0`, `1` | unavailable | yes | add `-with-callbacks` |
+
+  `-with-callbacks` is inline-only. Under `CGO_ENABLED=0` it needs
+  `-with-fakecgo`, because its trampoline enters Go through the fixed runtime
+  symbol `crosscall2`. Do not combine `-with-fakecgo` with stock purego in one
+  binary: both provide the runtime bootstrap.
+
 ### What gets ejected
 
 The default set is the call bridge only: the funnel, the dispatch seam, the
