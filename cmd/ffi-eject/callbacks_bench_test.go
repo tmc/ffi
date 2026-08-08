@@ -12,7 +12,8 @@ import (
 )
 
 // The inbound callback cost harness, which answers the question
-// docs/design-callbacks.md leaves open at Tier 2: how much of a C->Go->C round
+// design-callbacks.md leaves open at Tier 2 (see the ffi-planning-documents
+// branch): how much of a C->Go->C round
 // trip is the reflection in callbackWrap, and how much is the transition it sits
 // inside. Tier 2 removes the first and cannot touch the second.
 //

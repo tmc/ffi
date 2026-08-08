@@ -257,7 +257,8 @@ func TestCallbacksAreOptIn(t *testing.T) {
 // The tests above this line are plan-shape: they assert which files an eject
 // wrote and what text is in them. Not one of them proves a callback works.
 //
-// Everything below is run-shape, per docs/design-eject-testing.md. It is the only
+// Everything below is run-shape, per design-eject-testing.md on the
+// ffi-planning-documents branch. It is the only
 // shape that catches this class of bug, because every interesting failure mode of
 // the callback path assembles cleanly and links: a wrong entry stride dispatches
 // to the wrong Go function, a wrong callbackArgs offset writes the return value
