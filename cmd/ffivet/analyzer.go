@@ -93,6 +93,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -130,6 +131,15 @@ const strictDiagMsg = "Go pointer discharged only by runtime.KeepAlive; use " +
 const emptySliceDiagMsg = "indexing element of Go slice without a dominating length check; " +
 	"&s[...] panics on an empty slice — check len(s) > 0 or use unsafe.SliceData"
 
+// opaqueDiagMsg states a limit rather than a defect. The value may be a laundered
+// Go pointer or an ordinary handle; this analyzer is intraprocedural and cannot
+// tell. Reporting it is the honest alternative to exiting 0 over a call path that
+// was never examined.
+const opaqueDiagMsg = "ffi call receives a uintptr whose provenance is not visible in " +
+	"this frame (%s); ffivet is intraprocedural and cannot tell whether it is a " +
+	"laundered Go pointer, so this call site is NOT covered — audit it by hand, or " +
+	"launder in the same frame as the call so the check applies"
+
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
 // targetPins declares that the configured entry points themselves carry
@@ -144,6 +154,7 @@ var (
 	requirePinner = true
 	checkEmpty    = false
 	reportIgnored = false
+	opaqueArgs    = false
 )
 
 // analyzer is the ffivet Analyzer.
@@ -176,6 +187,12 @@ func newFlags() flag.FlagSet {
 			"behavior for a staged migration")
 	fs.BoolVar(&checkEmpty, "check-empty-slice", false,
 		"check for slice element indexing (&s[0]) without a dominating length check")
+	fs.BoolVar(&opaqueArgs, "opaque-args", false,
+		"report ffi-call uintptr arguments whose provenance is not visible in the "+
+			"calling frame — a slice element, a call result, or a parameter. The "+
+			"analyzer is intraprocedural, so it cannot tell whether such a value is a "+
+			"laundered Go pointer; without this flag those sites are silently "+
+			"uncovered and the run exits 0 having checked none of them")
 	fs.BoolVar(&reportIgnored, "report-ignored", false,
 		"report diagnostics that //ffivet:ignore suppresses, marked as suppressed, so an "+
 			"audit can see every finding rather than only the unwaived ones")
@@ -400,6 +417,10 @@ func checkFunc(pass *analysis.Pass, ig ignoreSet, body, enclosingBody *ast.Block
 		checkEmptySliceIndexing(pass, ig, body, enclosingBody, launders, calls)
 	}
 
+	if opaqueArgs {
+		checkOpaqueArgs(pass, ig, body, calls)
+	}
+
 	if len(calls) == 0 {
 		return
 	}
@@ -426,6 +447,88 @@ func checkFunc(pass *analysis.Pass, ig ignoreSet, body, enclosingBody *ast.Block
 		}
 		report(pass, ig, l.pos, diagMsg)
 	}
+}
+
+// checkOpaqueArgs reports ffi-call arguments whose value reaches this frame from
+// somewhere else, so the intraprocedural laundering check above cannot apply to them.
+//
+// This exists because the ordinary check fails silently on such a call. objc's Send
+// path is the motivating case: the unsafe.Pointer→uintptr conversion happens in
+// tryFastArgs, the result travels as a []uintptr through Send, and the ffi call
+// happens in fastSend — three frames from the laundering. ffivet examined every one
+// of those frames, found no conversion feeding a call, and exited 0. A consumer reads
+// that as "clean"; it means "none of your call sites were checked."
+//
+// Every argument is examined, including the first. Skipping it as "the function
+// pointer" is tempting and wrong: the RegisterFunc shape (a package-level
+// func-typed var) has no fn parameter at all, so position 0 there is real data. The
+// funnel shapes that do take fn first pass it as a local, a field, or a conversion,
+// all of which opaqueProvenance already treats as visible.
+func checkOpaqueArgs(pass *analysis.Pass, ig ignoreSet, body *ast.BlockStmt, calls []*ast.CallExpr) {
+	for _, call := range calls {
+		for _, arg := range call.Args {
+			kind, ok := opaqueProvenance(pass, body, ast.Unparen(arg))
+			if !ok {
+				continue
+			}
+			report(pass, ig, arg.Pos(), fmt.Sprintf(opaqueDiagMsg, kind))
+		}
+	}
+}
+
+// opaqueProvenance reports whether expr is a uintptr whose origin lies outside this
+// function body, naming the shape that makes it opaque.
+//
+// Only three shapes qualify, each syntactically unambiguous: an index into a slice or
+// array, the result of a call, and an identifier bound outside this body (a parameter
+// or a captured variable). A conversion is transparent and is followed through to its
+// operand, so uintptr(args[i]) reports as a slice element rather than being missed.
+//
+// Deliberately excluded: field selectors (p.fnPtr), package-level variables, and
+// literals. Those are how a funnel names a stored symbol address, and treating them
+// as opaque would bury the real findings — rdma's six production call sites pass
+// exactly that shape alongside their in-frame conversions.
+func opaqueProvenance(pass *analysis.Pass, body *ast.BlockStmt, expr ast.Expr) (string, bool) {
+	if !isUintptr(pass, expr) {
+		return "", false
+	}
+	switch e := expr.(type) {
+	case *ast.IndexExpr:
+		return "a slice or array element", true
+	case *ast.CallExpr:
+		// A conversion written here is itself the visible provenance, whatever it
+		// converts: uintptr(unsafe.Pointer(p)) is a laundering the ordinary check
+		// already handles, and uintptr(handle) is an integer widening. Recursing
+		// into the operand instead reported every rdma site, because those pass
+		// uintptr(cq) where cq is a parameter of a uintptr-based handle type.
+		if isConversion(pass, e) {
+			return "", false
+		}
+		return "a call result", true
+	case *ast.Ident:
+		v, ok := pass.TypesInfo.ObjectOf(e).(*types.Var)
+		if !ok || v.Parent() == nil {
+			return "", false
+		}
+		if v.Parent().Parent() == types.Universe {
+			return "", false // package scope: a stored symbol, not a laundered pointer
+		}
+		if v.Pos() >= body.Pos() && v.Pos() <= body.End() {
+			return "", false // declared in this frame; the ordinary check covers it
+		}
+		return "a parameter or captured variable", true
+	}
+	return "", false
+}
+
+// isUintptr reports whether expr's type is exactly uintptr.
+func isUintptr(pass *analysis.Pass, expr ast.Expr) bool {
+	t := pass.TypesInfo.TypeOf(expr)
+	if t == nil {
+		return false
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Uintptr
 }
 
 // isDirectArg reports whether conv is itself one of call's argument expressions
@@ -502,18 +605,41 @@ func ffiCalls(pass *analysis.Pass, body *ast.BlockStmt, funcs map[string]bool, t
 // isFFICall reports whether call invokes a configured call entry point in the
 // target package. The call may be package-qualified (ffi.Call) or, for the ejected
 // funnel analyzed in its own package, a bare identifier (Call).
+//
+// A function-typed VARIABLE counts as well as a declared function. purego's
+// RegisterFunc idiom stores the call entry point in a package-level
+// `var msgSend1 func(id, sel, a1 uintptr) uintptr` and populates it at init; the
+// call site is then indistinguishable from a function call except in the type
+// system. Accepting only *types.Func meant every such funnel was invisible — not
+// unchecked, unmatchable — so a run naming one in -funcs found no calls and exited
+// 0. That is the dominant shape in tmc/apple's objc package and in mlx-go's
+// registerLibFunc wrappers.
 func isFFICall(pass *analysis.Pass, call *ast.CallExpr, funcs map[string]bool, target string) bool {
-	var fn *types.Func
+	var obj types.Object
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
-		fn, _ = pass.TypesInfo.Uses[fun.Sel].(*types.Func)
+		obj = pass.TypesInfo.Uses[fun.Sel]
 	case *ast.Ident:
-		fn, _ = pass.TypesInfo.Uses[fun].(*types.Func)
+		obj = pass.TypesInfo.Uses[fun]
 	}
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != target {
+	switch o := obj.(type) {
+	case *types.Func:
+	case *types.Var:
+		// Only a variable of function type, and only one at package scope: a local
+		// holding a closure is not a stable entry point to name in -funcs.
+		if _, ok := o.Type().Underlying().(*types.Signature); !ok {
+			return false
+		}
+		if o.Parent() == nil || o.Parent().Parent() != types.Universe {
+			return false
+		}
+	default:
 		return false
 	}
-	name := fn.Name()
+	if obj.Pkg() == nil || obj.Pkg().Path() != target {
+		return false
+	}
+	name := obj.Name()
 	if funcs != nil {
 		return funcs[name]
 	}

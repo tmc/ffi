@@ -80,6 +80,40 @@ func TestAnalyzerIgnoreDirective(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzer, "ignoredirective")
 }
 
+// TestAnalyzerOpaqueArgs checks -opaque-args: the audit mode that reports ffi-call
+// uintptr arguments whose provenance is in another frame.
+//
+// The gap it closes was found by review of tmc/apple, not by this suite: objc
+// launders in tryFastArgs and calls in fastSend, three frames apart through a slice
+// element, so every existing check passed and ffivet exited 0 having examined none
+// of the call sites. A safety tool reporting clean because it never looked is the
+// same defect TestAnalyzerEjectedFunnelByDefault exists for, reached by a different
+// route.
+//
+// The fixture's controls carry the weight here: an in-frame Pinner-discharged
+// laundering, a handle conversion, a field selector and a local must all stay
+// silent, or the flag reports every call site and says nothing.
+func TestAnalyzerOpaqueArgs(t *testing.T) {
+	defer setFlags("opaqueargs", "msgSend1,msgSend2", false, false, false)()
+	prev := opaqueArgs
+	opaqueArgs = true
+	defer func() { opaqueArgs = prev }()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "opaqueargs")
+}
+
+// TestAnalyzerOpaqueArgsOffIsSilent is the negative control for the flag itself:
+// the same fixture with -opaque-args off must produce no diagnostics at all. That
+// is what makes the reports above a property of the flag rather than of the
+// fixture, and it pins the false negative — every one of those call sites is
+// invisible to the default configuration.
+func TestAnalyzerOpaqueArgsOffIsSilent(t *testing.T) {
+	defer setFlags("opaqueargs", "msgSend1,msgSend2", false, false, false)()
+	prev := opaqueArgs
+	opaqueArgs = false
+	defer func() { opaqueArgs = prev }()
+	analysistest.Run(t, analysistest.TestData(), analyzer, "opaqueargsoff")
+}
+
 // setFlags overrides the analyzer's flag-backed globals for a test and returns a
 // function that restores them.
 func setFlags(pkg, funcs string, pins, pinner, empty bool) func() {
