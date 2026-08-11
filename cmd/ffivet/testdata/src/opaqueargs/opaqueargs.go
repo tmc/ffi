@@ -97,6 +97,32 @@ func forwarded(id, sel, a1 uintptr) uintptr {
 	return msgSend1(id, sel, a1) // want `\(a parameter or captured variable\)` `\(a parameter or captured variable\)` `\(a parameter or captured variable\)`
 }
 
+// asyncF models purego's RegisterLibFunc shape for libdispatch: the parameters are
+// typed unsafe.Pointer, and purego converts to uintptr inside its own generated
+// closure. No conversion appears in consumer source at all, so the laundering check
+// has nothing to match — a distinct position from the uintptr cases above.
+//
+// Adapted from tmc/apple dispatch/functions.gen.go:116 and gcd.gen.go:616.
+var asyncF func(queue uintptr, context unsafe.Pointer, work unsafe.Pointer)
+
+// storeWork hands libdispatch a Go heap address whose only reference is a map entry
+// the trampoline deletes when the handler fires. The hazard outlives the call, so no
+// post-call guard can discharge it.
+func storeWork() unsafe.Pointer { return unsafe.Pointer(new(uintptr)) }
+
+func dispatchAsync(queue uintptr, trampoline unsafe.Pointer) {
+	asyncF(queue, storeWork(), trampoline) // want `uintptr whose provenance is not visible in this frame \(a parameter or captured variable\)` `unsafe.Pointer whose provenance is not visible in this frame \(a call result\)` `unsafe.Pointer whose provenance is not visible in this frame \(a parameter or captured variable\)`
+}
+
+// pointerToLocal is the control for the unsafe.Pointer case: taking the address of a
+// local is visible provenance in this frame, and must stay silent even though the
+// pin and retention questions are equally unanswered there. -opaque-args reports what
+// it cannot see, not every hazard that exists.
+func pointerToLocal(queue uintptr, trampoline unsafe.Pointer) {
+	var token uintptr
+	asyncF(queue, unsafe.Pointer(&token), trampoline) // want `uintptr whose provenance is not visible in this frame \(a parameter or captured variable\)` `unsafe.Pointer whose provenance is not visible in this frame \(a parameter or captured variable\)`
+}
+
 // ---------------------------------------------------------------------------
 // Controls. Every one of these must stay silent under -opaque-args, or the flag is
 // noise rather than a coverage statement.

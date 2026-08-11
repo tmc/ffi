@@ -94,7 +94,7 @@ func TestAnalyzerIgnoreDirective(t *testing.T) {
 // laundering, a handle conversion, a field selector and a local must all stay
 // silent, or the flag reports every call site and says nothing.
 func TestAnalyzerOpaqueArgs(t *testing.T) {
-	defer setFlags("opaqueargs", "msgSend1,msgSend2", false, false, false)()
+	defer setFlags("opaqueargs", "msgSend1,msgSend2,asyncF", false, false, false)()
 	prev := opaqueArgs
 	opaqueArgs = true
 	defer func() { opaqueArgs = prev }()
@@ -107,7 +107,7 @@ func TestAnalyzerOpaqueArgs(t *testing.T) {
 // fixture, and it pins the false negative — every one of those call sites is
 // invisible to the default configuration.
 func TestAnalyzerOpaqueArgsOffIsSilent(t *testing.T) {
-	defer setFlags("opaqueargs", "msgSend1,msgSend2", false, false, false)()
+	defer setFlags("opaqueargs", "msgSend1,msgSend2,asyncF", false, false, false)()
 	prev := opaqueArgs
 	opaqueArgs = false
 	defer func() { opaqueArgs = prev }()

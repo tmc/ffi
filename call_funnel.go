@@ -63,6 +63,15 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // call in another is invisible to it. Run ffivet -opaque-args to list the call
 // sites it cannot reach rather than reading a clean report as full coverage.
 //
+// A wrapper whose parameters are typed unsafe.Pointer rather than uintptr — what
+// purego's RegisterLibFunc generates — has no laundering in Go source at all,
+// because the conversion happens inside purego's own closure. The GC does trace an
+// unsafe.Pointer, so the object stays live while the value is in a Go frame, but
+// nothing pins it across the call and nothing accounts for a callee that keeps the
+// address afterwards. A callback-driven API that retains the pointer until the
+// handler fires needs the object reachable that whole time; no post-call guard
+// expresses that, and ffivet does not check it.
+//
 // fn must be non-zero, args non-nil, n in [0, MaxArgs], floatMask must not mark a
 // position beyond n, and floatMask must not mark more than 8 positions (the width of
 // the floating-point register file on these ABIs); Call panics otherwise.
