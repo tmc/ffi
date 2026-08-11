@@ -501,6 +501,15 @@ func opaqueProvenance(pass *analysis.Pass, body *ast.BlockStmt, expr ast.Expr) (
 		// already handles, and uintptr(handle) is an integer widening. Recursing
 		// into the operand instead reported every rdma site, because those pass
 		// uintptr(cq) where cq is a parameter of a uintptr-based handle type.
+		//
+		// The cost of stopping here is that uintptr(x[i]) — a conversion wrapping
+		// an opaque operand — goes unreported. That shape does occur: a survey of
+		// tmc/apple found two sites, x/ane/surface.go:113-114, converting
+		// CFStringRef/CFNumberRef elements. Both are C-allocated, so terminating is
+		// correct there rather than merely lucky. The rule is safe for laundering
+		// that runs pointer→uintptr, which is the direction every funnel here uses;
+		// a tree that stores already-laundered words and converts them at the call
+		// would defeat it.
 		if isConversion(pass, e) {
 			return "", false
 		}
