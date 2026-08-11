@@ -105,9 +105,9 @@ func forwarded(id, sel, a1 uintptr) uintptr {
 // Adapted from tmc/apple dispatch/functions.gen.go:116 and gcd.gen.go:616.
 var asyncF func(queue uintptr, context unsafe.Pointer, work unsafe.Pointer)
 
-// storeWork hands libdispatch a Go heap address whose only reference is a map entry
-// the trampoline deletes when the handler fires. The hazard outlives the call, so no
-// post-call guard can discharge it.
+// storeWork returns a pointer produced in another frame. What it points at does not
+// matter to this fixture: the property under test is that the value's origin is not
+// visible here, which is the only thing -opaque-args reports.
 func storeWork() unsafe.Pointer { return unsafe.Pointer(new(uintptr)) }
 
 func dispatchAsync(queue uintptr, trampoline unsafe.Pointer) {
@@ -115,9 +115,9 @@ func dispatchAsync(queue uintptr, trampoline unsafe.Pointer) {
 }
 
 // pointerToLocal is the control for the unsafe.Pointer case: taking the address of a
-// local is visible provenance in this frame, and must stay silent even though the
-// pin and retention questions are equally unanswered there. -opaque-args reports what
-// it cannot see, not every hazard that exists.
+// local is visible provenance, so the conversion argument must stay silent. Whether
+// that pointer is safe is a separate question this flag does not answer and must not
+// appear to.
 func pointerToLocal(queue uintptr, trampoline unsafe.Pointer) {
 	var token uintptr
 	asyncF(queue, unsafe.Pointer(&token), trampoline)

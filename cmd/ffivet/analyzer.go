@@ -156,18 +156,13 @@ const opaqueDiagMsg = "ffi call receives a uintptr whose provenance is not visib
 	"laundered Go pointer, so this call site is NOT covered — audit it by hand, or " +
 	"launder in the same frame as the call so the check applies"
 
-// opaquePointerDiagMsg covers an unsafe.Pointer argument, where the hazard is not
-// laundering — the GC does trace an unsafe.Pointer, so the object stays live while
-// the value sits in a Go frame. What is missing is a pin across the call, and any
-// guarantee about what the callee does with the address afterwards. A callee that
-// stores it holds memory Go has no reference to, which no post-call KeepAlive can
-// fix: the pointer must stay reachable until the foreign side is done with it,
-// which may be a callback rather than a return.
+// opaquePointerDiagMsg covers an unsafe.Pointer argument. It says only what this
+// analyzer establishes: the value came from somewhere it cannot see. The reasons a
+// Go pointer at this boundary can go wrong belong in the funnel's documentation,
+// not in a diagnostic — stating them here would imply a check that does not exist.
 const opaquePointerDiagMsg = "ffi call receives an unsafe.Pointer whose provenance is " +
-	"not visible in this frame (%s); the GC traces it but nothing pins it, so the " +
-	"object may move during the call, and if the callee retains the address past the " +
-	"call no Go reference remains — ffivet checks neither, so this call site is NOT " +
-	"covered"
+	"not visible in this frame (%s); ffivet is intraprocedural, so this call site is " +
+	"NOT covered — audit it by hand"
 
 // pkgPath and funcNames hold the -pkg / -funcs flag values; singlechecker parses
 // them before Run. funcNames is empty to mean "any exported Call*-prefixed name".
