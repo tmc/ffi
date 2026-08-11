@@ -55,8 +55,13 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // goroutine stack grows or the GC relocates it, leaving the C function writing
 // through the stale address (ffitest/noescape_probe_test.go demonstrates this).
 // Pointers
-// into C memory need no such care. The ffivet analyzer (cmd/ffivet) flags
-// launders with no guard at all.
+// into C memory need no such care.
+//
+// The ffivet analyzer (cmd/ffivet) flags a launder with no guard, but only when
+// the conversion and the call are in the same function: it is intraprocedural, so
+// a pointer laundered in one frame and passed through a slice or a helper into a
+// call in another is invisible to it. Run ffivet -opaque-args to list the call
+// sites it cannot reach rather than reading a clean report as full coverage.
 //
 // fn must be non-zero, args non-nil, n in [0, MaxArgs], floatMask must not mark a
 // position beyond n, and floatMask must not mark more than 8 positions (the width of

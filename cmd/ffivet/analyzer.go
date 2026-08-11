@@ -13,6 +13,22 @@
 // stale (see noescape_probe_test.go in the ffitest package). C-allocated memory
 // needs no guard.
 //
+// This class of bug is invisible to the runtime, which is why a static analyzer
+// is the only instrument available for it. The runtime's own check, cgocheck,
+// inspects pointers crossing into non-Go code; by the time a value reaches the
+// funnel it has been laundered through uintptr(unsafe.Pointer(x)) and there is no
+// pointer left to inspect. GOEXPERIMENT=cgocheck2 does not help either, since its
+// deeper checks live in the write barriers rather than at the call. So a clean
+// cgocheck run says nothing about these call sites, and ffivet is not a
+// convenience over a dynamic check — it is the substitute for one that cannot
+// exist.
+//
+// Its limits follow from being a vet analyzer. ffivet reasons about one function
+// body at a time, so a pointer laundered in one frame and passed through a slice,
+// a helper, or a parameter into a call in another frame is outside what it can
+// see. Silence about such a site is not a verdict; run -opaque-args to enumerate
+// them.
+//
 // ffivet reports a Go pointer laundered into an ffi call when nothing keeps it
 // alive after the call. Within a function it is order- and coverage-aware: a
 // runtime.KeepAlive or runtime.Pinner.Pin counts only if it appears after the ffi
