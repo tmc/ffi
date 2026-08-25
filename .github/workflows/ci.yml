@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Unix targets have a C compiler, so the cc-based fixtures in abi_guard_test.go,
+  # register_test.go, and example_test.go build and run here. Both CGO modes are
+  # exercised because the runtime/fakecgo thread bootstrap differs (see README
+  # "Testing — run BOTH CGO modes").
+  unix:
+    name: ${{ matrix.os }} (CGO=${{ matrix.cgo }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        cgo: ["1", "0"]
+    env:
+      CGO_ENABLED: ${{ matrix.cgo }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  # windows/amd64 uses the syscall.SyscallN path (call_windows_amd64.go). The
+  # cc-based fixtures carry a unix-only build tag and are simply absent here, so no
+  # C compiler is needed; call_windows_test.go drives ucrtbase's pow/ldexp directly.
+  windows-amd64:
+    name: windows-latest (amd64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  # windows/arm64 uses the same purego trampoline path as the Unix targets — this is
+  # the leg that first exercises that extension on real hardware. The compiler-free
+  # layout/trampoline guards (abi_layout_test.go) are the required minimum; cc-based
+  # fixtures are absent by build tag, so nothing here needs a C compiler.
+  # windows-11-arm runners are free for public repositories.
+  windows-arm64:
+    name: windows-11-arm (arm64)
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  # Self-lint: build ffivet from its own module and run it against the root package,
+  # the same check the README documents (ffivet ./...). A finding here means the
+  # repo's own code trips its pointer-liveness analyzer.
+  ffivet:
+    name: ffivet self-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      # ffivet lives in its own module (cmd/ffivet/go.mod) so its x/tools dep does
+      # not reach ffi's consumers, so it must be built from inside that module —
+      # `go build ./cmd/ffivet` from the root module cannot see the package.
+      - name: build ffivet
+        run: go -C cmd/ffivet build -o "${{ runner.temp }}/ffivet" .
+      - name: ffivet ./...
+        run: "${{ runner.temp }}/ffivet ./..."
