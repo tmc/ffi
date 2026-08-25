@@ -5,6 +5,8 @@ package ffitest
 import (
 	"math"
 	"testing"
+
+	"github.com/tmc/ffi"
 )
 
 // loadUCRT loads ucrtbase.dll (the Universal CRT, present on modern Windows) and
