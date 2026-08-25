@@ -128,11 +128,11 @@ func TestNoescapeProbe_KeepAliveOnlyUnsound(t *testing.T) {
 			defer close(done)
 			buf := new(int64) // must stay stack-resident: no Pin, no indirect calls
 			var args [ffi.MaxArgs]uintptr
-			args[0] = uintptr(unsafe.Pointer(buf)) // launder: window opens here
+			args[0] = uintptr(unsafe.Pointer(buf)) //ffivet:ignore deliberate unsound launder: this test demonstrates the staleness ffivet rejects
 			args[1] = uintptr(val)
-			before := uintptr(unsafe.Pointer(buf))
-			growStack(64) // stack copy relocates buf; args[0] is now stale
-			if uintptr(unsafe.Pointer(buf)) != before {
+			before := uintptr(unsafe.Pointer(buf))      //ffivet:ignore address snapshot for detecting the stack copy, never dereferenced
+			growStack(64)                               // stack copy relocates buf; args[0] is now stale
+			if uintptr(unsafe.Pointer(buf)) != before { //ffivet:ignore address comparison for detecting the stack copy, never dereferenced
 				moved++
 			}
 			ffi.Call(fn, 2, &args, 0) // C writes through the stale address
