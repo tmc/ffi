@@ -26,11 +26,22 @@ the floating-point result.
 ```go
 import (
 	"math"
+	"runtime"
 
 	"github.com/tmc/ffi"
 )
 
-h, _ := ffi.Open("libm.so.6")     // cross-platform loader
+// The loader is cross-platform; the library name is not.
+var libm string
+switch runtime.GOOS {
+case "darwin":
+	libm = "/usr/lib/libSystem.B.dylib" // libm is part of libSystem
+case "windows":
+	libm = "ucrtbase.dll"
+default:
+	libm = "libm.so.6"
+}
+h, _ := ffi.Open(libm)
 powf, _ := ffi.Sym(h, "powf")     // float powf(float, float)
 defer ffi.Close(h)
 
@@ -315,6 +326,20 @@ a compiler decision that can change under an unrelated edit, so a rule that depe
 on it is not one you can apply by reading your own code. Pass `-require-pinner=false`
 to restore the older permissive behavior while converting existing call sites.
 
+For a finding that is intended — a pointer whose provenance is documented rather
+than derivable, or a test that deliberately demonstrates the hazard — waive it in
+place with a reason:
+
+```go
+u := uintptr(unsafe.Pointer(p)) //ffivet:ignore p is C-allocated, see Alloc's doc
+```
+
+The directive suppresses diagnostics on its own line and the line after it; a bare
+directive with no reason suppresses nothing and is itself reported. The scope is
+two lines rather than a whole function so a waiver cannot silently cover findings
+nobody reviewed, and `-report-ignored` re-surfaces every suppressed diagnostic,
+marked, so an audit sees all findings rather than only the unwaived ones.
+
 It is order- and coverage-aware: a `runtime.KeepAlive` counts only when it appears
 *after* the call, a `runtime.Pinner.Pin` counts wherever it brackets the call, and
 when the laundered value is a plain variable the guard must name *that* variable —
@@ -342,7 +367,9 @@ recycle, ABI result). Bump the pinned version deliberately and re-run the guard
 suite.
 
 `syscallXABI0` and the `syscallArgs` layout have been stable since
-ebitengine/purego#431 (v0.11.0-alpha.2), but the funnel's pool contract changed
+ebitengine/purego#431 (v0.11.0-alpha.2) — most recently verified at the current
+pin, v0.11.0-alpha.9, where `syscall.go` and the trampoline assembly are
+byte-identical to alpha.6 — but the funnel's pool contract changed
 within the v0.11 alpha series (#452 removed the pool, #457 restored it and fixed a
 recycle-aliasing bug), which is why the coupling is versioned rather than treated
 as a stable API.
