@@ -417,16 +417,3 @@ Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
 excluded: their `float32` argument encoding differs (big-endian high-half on
 s390x; NaN-boxing on loong64/riscv64) and is not yet handled or tested here, so a
 `float32` call would silently miscompute.
-
-## Design notes
-
-Working design notes — the callback tier, the scoped Objective-C block tier, and
-what the eject test surface does and does not cover — live on the
-`ffi-planning-documents` branch rather than on `main`, so that planning material
-does not ship to consumers who eject this tree.
-
-    git show ffi-planning-documents:docs/design-callbacks.md
-
-They are notes, not documentation: they record what was checked, what was
-measured, and which earlier claims turned out wrong. Where a note and the code
-disagree, the code is right.

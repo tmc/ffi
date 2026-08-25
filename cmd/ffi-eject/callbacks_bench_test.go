@@ -11,11 +11,9 @@ import (
 	"testing"
 )
 
-// The inbound callback cost harness, which answers the question
-// design-callbacks.md leaves open at Tier 2 (see the ffi-planning-documents
-// branch): how much of a C->Go->C round
-// trip is the reflection in callbackWrap, and how much is the transition it sits
-// inside. Tier 2 removes the first and cannot touch the second.
+// The inbound callback cost harness. It separates how much of a C->Go->C round
+// trip is the reflection in callbackWrap from how much is the transition it sits
+// inside: a typed dispatch tier removes the first and cannot touch the second.
 //
 // HOW IT RUNS, because the shape is unusual. An ejected package lives in a
 // throwaway module of its own, so its benchmarks cannot be Go benchmarks of this
