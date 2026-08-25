@@ -3,6 +3,7 @@
 package ffitest
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/tmc/ffi"
@@ -22,9 +23,18 @@ func TestCall_Validation(t *testing.T) {
 		{"negative n", func() { ffi.Call(1, -1, &args, 0) }},
 		{"n too large", func() { ffi.Call(1, ffi.MaxArgs+1, &args, 0) }},
 		{"floatMask beyond n", func() { ffi.Call(1, 2, &args, 1<<4) }},
-		{"more than 8 floats", func() { ffi.Call(1, 9, &args, 0x1FF) }},
 		{"ffi.CallFloat zero fn", func() { ffi.CallFloat(0, 1, &args, 0) }},
 		{"ffi.CallFloat nil args", func() { ffi.CallFloat(1, 1, nil, 0) }},
+	}
+	// The 8-float ceiling is a trampoline-platform limit (the FP register-file
+	// width). windows/amd64's positional Win64 path has no such limit — floats
+	// past the fourth slot are ordinary stack words (see the package doc's
+	// Limits section) — so there Call proceeds and would jump to the bogus fn.
+	if !(runtime.GOOS == "windows" && runtime.GOARCH == "amd64") {
+		cases = append(cases, struct {
+			name string
+			fn   func()
+		}{"more than 8 floats", func() { ffi.Call(1, 9, &args, 0x1FF) }})
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
