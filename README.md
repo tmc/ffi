@@ -414,6 +414,13 @@ trampoline never captures errno or `GetLastError`, so `r3` is meaningless there 
 last-error is unavailable — same limitation as purego's own `RegisterFunc` on that
 target.
 
+On darwin `Call` narrows `r3` to 32 bits before returning it. purego's trampoline
+reads errno with an 8-byte load through the `int*` that `__error()` returns, so
+the upper half of the slot is unrelated thread-local memory that varies from call
+to call; without the narrowing a caller testing `r3 != 0` sees a nonzero value
+after a call that succeeded. errno is a C `int`, so nothing is lost.
+`ffitest/errno_darwin_test.go` compares the whole `uintptr`.
+
 Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
 excluded: their `float32` argument encoding differs (big-endian high-half on
 s390x; NaN-boxing on loong64/riscv64) and is not yet handled or tested here, so a

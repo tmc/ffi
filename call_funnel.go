@@ -10,6 +10,8 @@
 
 package ffi
 
+import "runtime"
+
 // route validates the call, splits n positional argument words from args into the
 // integer and floating-point register files by floatMask, then invokes the trampoline
 // via dispatch. Position i is a floating-point bit pattern when bit i of floatMask is
@@ -45,6 +47,12 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // For a C function that returns a floating-point value, use [CallFloat]. r3 holds
 // errno only on darwin; elsewhere it is unspecified — do not read it as errno.
 //
+// On darwin r3 is narrowed to 32 bits here. The trampoline reads errno with an
+// 8-byte load through the int* that __error() returns, so the upper half of the
+// slot is whatever adjacent thread-local memory holds and varies from call to
+// call; a caller testing r3 != 0 would see a nonzero value after a successful
+// call. errno is a C int, so the low 32 bits are the whole value.
+//
 // The garbage collector does not treat a uintptr as a reference, and a laundered
 // uintptr goes stale if the object it names moves. If an argument is a Go pointer
 // laundered through uintptr(unsafe.Pointer(x)), pin x with a [runtime.Pinner]
@@ -77,8 +85,16 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2,
 // the floating-point register file on these ABIs); Call panics otherwise.
 func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, r3 uintptr) {
 	r1, r2, r3, _ = route(fn, n, args, floatMask)
+	if isDarwin {
+		r3 = uintptr(uint32(r3))
+	}
 	return
 }
+
+// isDarwin reports whether the errno slot follows Apple's convention. It is a
+// constant so the narrowing in Call folds away everywhere else. iOS shares the
+// convention with macOS.
+const isDarwin = runtime.GOOS == "darwin" || runtime.GOOS == "ios"
 
 // CallFloat is like [Call] but also returns the first floating-point result
 // register's bits, for C functions that return a float32 or float64. Decode a

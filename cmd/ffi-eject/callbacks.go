@@ -430,9 +430,6 @@ func callbackStackArg(argsBase unsafe.Pointer, frame *[callbackMaxFrame]uintptr,
 	return v
 }
 
-// isDarwin selects Apple's calling convention. iOS shares it with macOS.
-const isDarwin = runtime.GOOS == "darwin" || runtime.GOOS == "ios"
-
 // numOfFloatRegisters and numOfIntegerRegisters describe how many arguments of
 // each class the C ABI passes in registers before spilling to the stack. They are
 // what the layout of the trampoline's saved frame means.
