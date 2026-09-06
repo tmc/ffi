@@ -11,7 +11,7 @@ import (
 // patchTestPuregoVersion is the purego the patches in this file are written
 // against. A bump moves the context out from under them, which is the same
 // failure a consumer's patch would hit — and the reason -F 0 makes it loud.
-const patchTestPuregoVersion = "v0.11.0-alpha.9"
+const patchTestPuregoVersion = "v0.11.0"
 
 // markerPatch inserts a recognizable line into purego's arm64 trampoline. The
 // context is the include block, which sits above the sliced region's start so the

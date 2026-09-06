@@ -20,7 +20,7 @@ func TestEjectLinknameEndToEnd(t *testing.T) {
 
 	repo := repoRoot(t)
 	dir := t.TempDir()
-	puregoVersion := "v0.11.0-alpha.9"
+	puregoVersion := "v0.11.0"
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/ejecttest\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
 
 	err := run(options{
@@ -93,7 +93,7 @@ func TestEjectInlineCoexistsWithPurego(t *testing.T) {
 	}
 	repo := repoRoot(t)
 	dir := t.TempDir()
-	puregoVersion := "v0.11.0-alpha.9"
+	puregoVersion := "v0.11.0"
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/inlinecoexist\n\ngo 1.25.0\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
 
 	err := run(options{
@@ -163,7 +163,7 @@ func TestInlineConformanceABIGuardRuns(t *testing.T) {
 
 	repo := repoRoot(t)
 	dir := t.TempDir()
-	const puregoVersion = "v0.11.0-alpha.9"
+	const puregoVersion = "v0.11.0"
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/inlineabiguard\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
 	download := exec.Command("go", "mod", "download", puregoPath)
 	download.Dir = dir
@@ -245,7 +245,7 @@ func assertInlineZeroDep(t *testing.T, dir string) {
 // and result copy, and must not put the entry back while it is still in flight.
 func TestEjectedDispatchReentrancySafe(t *testing.T) {
 	repo := repoRoot(t)
-	puregoVersion := "v0.11.0-alpha.9"
+	puregoVersion := "v0.11.0"
 
 	for _, tc := range []struct {
 		mode, prefix, file string
@@ -307,7 +307,7 @@ func TestEjectedFakecgoAssert(t *testing.T) {
 		out:           out,
 		pkg:           "ffi",
 		mode:          "linkname",
-		puregoVersion: "v0.11.0-alpha.9",
+		puregoVersion: "v0.11.0",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestEjectedInlineCgoZeroStub(t *testing.T) {
 		pkg:           "ffi",
 		mode:          "inline",
 		prefix:        "ejt_",
-		puregoVersion: "v0.11.0-alpha.9",
+		puregoVersion: "v0.11.0",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func writeFile(t testing.TB, name, content string) {
 // purego does not carry a loader it never calls.
 func TestLoaderTierIsOptIn(t *testing.T) {
 	repo := repoRoot(t)
-	base := options{src: repo, mod: repo, pkg: "ffi", mode: "linkname", puregoVersion: "v0.11.0-alpha.9"}
+	base := options{src: repo, mod: repo, pkg: "ffi", mode: "linkname", puregoVersion: "v0.11.0"}
 
 	names := func(o options) map[string]bool {
 		o.out = filepath.Join(t.TempDir(), "internal", "ffi")
@@ -463,7 +463,7 @@ func TestStampOnCopiedFiles(t *testing.T) {
 	repo := repoRoot(t)
 	o := options{
 		src: repo, mod: repo, pkg: "mlxffi", mode: "linkname",
-		puregoVersion: "v0.11.0-alpha.9",
+		puregoVersion: "v0.11.0",
 		withLoader:    true, withRegister: true,
 		out: filepath.Join(t.TempDir(), "internal", "ffi"),
 	}
@@ -483,7 +483,7 @@ func TestStampOnCopiedFiles(t *testing.T) {
 			continue
 		}
 		for _, want := range []string{
-			"// purego:     v0.11.0-alpha.9",
+			"// purego:     v0.11.0",
 			"// regenerate: ffi-eject",
 			"-pkg mlxffi",
 			"-with-loader",
@@ -524,7 +524,7 @@ func TestVerifyDetectsDrift(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "internal", "ffi")
 	o := options{
 		src: repo, mod: repo, pkg: "ffi", mode: "linkname",
-		puregoVersion: "v0.11.0-alpha.9", out: out,
+		puregoVersion: "v0.11.0", out: out,
 	}
 
 	plan, err := planLinkname(o)
@@ -587,7 +587,7 @@ func TestVerifyDetectsStaleEjectedFile(t *testing.T) {
 	// transition, rather than a hand-placed file pretending to be one.
 	withLoader := options{
 		src: repo, mod: repo, pkg: "ffi", mode: "linkname",
-		puregoVersion: "v0.11.0-alpha.9", out: out, withLoader: true,
+		puregoVersion: "v0.11.0", out: out, withLoader: true,
 	}
 	plan, err := planLinkname(withLoader)
 	if err != nil {
@@ -647,10 +647,10 @@ func TestConformanceTiersMatchEjectedSet(t *testing.T) {
 	// The conformance suite is emitted into a consumer module, so -o must resolve to
 	// an import path inside -mod. Stand up a throwaway module to eject into.
 	mod := t.TempDir()
-	writeFile(t, filepath.Join(mod, "go.mod"), "module example.com/conformance\n\ngo 1.23\n\nrequire github.com/ebitengine/purego v0.11.0-alpha.9\n")
+	writeFile(t, filepath.Join(mod, "go.mod"), "module example.com/conformance\n\ngo 1.23\n\nrequire github.com/ebitengine/purego v0.11.0\n")
 	base := options{
 		src: repo, mod: mod, pkg: "ffi", mode: "linkname",
-		puregoVersion: "v0.11.0-alpha.9", withConformance: true,
+		puregoVersion: "v0.11.0", withConformance: true,
 	}
 
 	names := func(o options) map[string]bool {
