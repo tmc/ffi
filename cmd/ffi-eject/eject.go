@@ -201,9 +201,13 @@ func planInline(o options) ([]plannedFile, error) {
 		return nil, err
 	}
 	plan = append(plan, inlineFiles...)
+	bsdNote, err := bsdFakecgoSection(o, targets)
+	if err != nil {
+		return nil, err
+	}
 	plan = append(plan,
 		plannedFile{name: "go.mod.fragment", origin: "emit:go.mod", content: emitInlineGoModFragment()},
-		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion, patches, targets)},
+		plannedFile{name: "README.inline.md", origin: "emit:inline-readme", content: emitInlineReadme(puregoVersion, patches, targets, bsdNote)},
 	)
 	if o.withWrappers {
 		content, err := generateWrappers(src, o)
@@ -833,7 +837,51 @@ func emitInlineGoModFragment() string {
 		"// It requires no github.com/ebitengine/purego module dependency.\n"
 }
 
-func emitInlineReadme(puregoVersion string, patches *patchSet, targets *targetSet) string {
+// bsdFakecgoSection returns the README section describing the -gcflags line a
+// FreeBSD build of a -with-fakecgo ejection needs, or "" when it does not apply.
+//
+// purego's fakecgo carries //go:cgo_export_dynamic in its FreeBSD file, which the
+// compiler rejects outside cgo-generated code unless the package is compiled with
+// -std. Upstream documents this as a build requirement rather than treating it as
+// a bug, and passes the flag in its own CI. An ejected copy inherits the
+// requirement but not the documentation, and the flag has to name the ejected
+// package's path rather than purego's — which is why this is emitted rather than
+// written once in a static README.
+func bsdFakecgoSection(o options, targets *targetSet) (string, error) {
+	if !o.withFakecgo {
+		return "", nil
+	}
+	var bsd bool
+	for _, t := range targets.list() {
+		if strings.HasPrefix(t, "freebsd/") {
+			bsd = true
+		}
+	}
+	if !bsd {
+		return "", nil
+	}
+	importPath, err := ejectedImportPath(o)
+	if err != nil {
+		return "", fmt.Errorf("resolve the ejected package's import path (needed for the FreeBSD -gcflags note): %w", err)
+	}
+	return fmt.Sprintf(`
+
+## FreeBSD
+
+The vendored fakecgo declares //go:cgo_export_dynamic, which the compiler allows
+only in cgo-generated code. A FreeBSD build therefore needs the vendored package
+compiled with -std:
+
+  go build -gcflags="%s=-std" ./...
+
+Without it the build fails with "//go:cgo_export_dynamic environ only allowed in
+cgo-generated code". This is inherited from purego, which documents the same
+requirement for its own internal/fakecgo and passes the flag in its CI. NetBSD
+does not declare the directive and builds without the flag.
+`, importPath+"/"+fakecgoDir), nil
+}
+
+func emitInlineReadme(puregoVersion string, patches *patchSet, targets *targetSet, bsdNote string) string {
 	return fmt.Sprintf(`# ffi-eject inline mode
 
 This package was ejected in inline mode from purego %s. It vendors purego's
@@ -859,7 +907,7 @@ rather than relocating it. A binary therefore holds exactly one fakecgo, and an
 ejected package built with this flag cannot coexist with stock purego — the link
 fails with a duplicated-definition error naming the symbol. For a CGO_ENABLED=0
 build that keeps purego as a dependency, use linkname mode instead.
-%s%s`, puregoVersion, targets.readmeSection(), patches.readmeSection())
+%s%s%s`, puregoVersion, bsdNote, targets.readmeSection(), patches.readmeSection())
 }
 
 func emitDispatchInline(pkg string) string {

@@ -269,3 +269,90 @@ func main() {
 		t.Fatalf("build failed for some reason other than the duplicated bootstrap, so this test no longer checks the constraint: %v\n%s", err, out)
 	}
 }
+
+// TestFakecgoFreeBSDDocumentsGcflags checks that a FreeBSD -with-fakecgo eject
+// tells the consumer about the -std flag its build needs, and that the flag it
+// prints names the ejected package rather than purego's.
+//
+// The vendored FreeBSD file declares //go:cgo_export_dynamic, which the compiler
+// rejects outside cgo-generated code. purego treats this as a build requirement
+// rather than a bug and passes -gcflags in its own CI; an ejected copy inherits
+// the requirement but not that CI, so an undocumented eject fails to build for a
+// target targets.go advertises as supported. The path is per-consumer, which is
+// why it is emitted rather than written into a static README.
+func TestFakecgoFreeBSDDocumentsGcflags(t *testing.T) {
+	if testing.Short() {
+		t.Skip("ejects and cross-builds a module")
+	}
+	mod := newPatchModule(t)
+
+	o := patchOptions(t, mod, "")
+	o.targets = "freebsd/amd64"
+	o.withFakecgo = true
+	if err := run(o); err != nil {
+		t.Fatalf("eject: %v", err)
+	}
+
+	importPath, err := ejectedImportPath(o)
+	if err != nil {
+		t.Fatalf("ejectedImportPath: %v", err)
+	}
+	gcflags := importPath + "/" + fakecgoDir + "=-std"
+	readme, err := os.ReadFile(filepath.Join(o.out, "README.inline.md"))
+	if err != nil {
+		t.Fatalf("read README: %v", err)
+	}
+	if !strings.Contains(string(readme), gcflags) {
+		t.Errorf("the FreeBSD eject does not document -gcflags=%q:\n%s", gcflags, readme)
+	}
+
+	// The flag is only worth documenting if it is the thing that makes the build
+	// work, so both halves are measured: plain fails, -std succeeds.
+	build := func(extra ...string) ([]byte, error) {
+		args := append([]string{"build", "-mod=mod"}, extra...)
+		cmd := exec.Command("go", append(args, "./internal/ffi/...")...)
+		cmd.Dir = mod
+		cmd.Env = append(os.Environ(), "GOOS=freebsd", "GOARCH=amd64", "CGO_ENABLED=0")
+		return cmd.CombinedOutput()
+	}
+	if out, err := build(); err == nil {
+		t.Errorf("a plain freebsd build succeeded; the -gcflags note is now stale:\n%s", out)
+	} else if !strings.Contains(string(out), "cgo_export_dynamic") {
+		t.Errorf("the plain freebsd build failed for some other reason:\n%s", out)
+	}
+	if out, err := build("-gcflags=" + gcflags); err != nil {
+		t.Errorf("the documented -gcflags line does not fix the build: %v\n%s", err, out)
+	}
+}
+
+// TestFakecgoGcflagsNoteIsScoped keeps the note off ejects that do not need it.
+func TestFakecgoGcflagsNoteIsScoped(t *testing.T) {
+	if testing.Short() {
+		t.Skip("ejects a module")
+	}
+	for _, tc := range []struct {
+		name        string
+		targets     string
+		withFakecgo bool
+	}{
+		{"darwin_with_fakecgo", "darwin/arm64", true},
+		{"freebsd_without_fakecgo", "freebsd/amd64", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mod := newPatchModule(t)
+			o := patchOptions(t, mod, "")
+			o.targets = tc.targets
+			o.withFakecgo = tc.withFakecgo
+			if err := run(o); err != nil {
+				t.Fatalf("eject: %v", err)
+			}
+			readme, err := os.ReadFile(filepath.Join(o.out, "README.inline.md"))
+			if err != nil {
+				t.Fatalf("read README: %v", err)
+			}
+			if strings.Contains(string(readme), "## FreeBSD") {
+				t.Errorf("emitted the FreeBSD -gcflags note where it does not apply:\n%s", readme)
+			}
+		})
+	}
+}
