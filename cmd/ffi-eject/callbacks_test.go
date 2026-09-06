@@ -620,3 +620,61 @@ func readFileString(t *testing.T, name string) string {
 	}
 	return string(data)
 }
+
+// callbackBadArgMain calls NewCallback with values that are not usable
+// functions, recovering each panic so one program reports every case.
+const callbackBadArgMain = `package main
+
+import (
+	"fmt"
+
+	fork "example.com/%s/internal/ffi"
+)
+
+func try(name string, v any) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Printf("%%s=panic:%%v\n", name, r)
+			return
+		}
+		fmt.Printf("%%s=accepted\n", name)
+	}()
+	fork.NewCallback(v)
+}
+
+func main() {
+	try("untypednil", nil)
+	try("nilfunc", (func(int32) int32)(nil))
+	try("notfunc", 42)
+	try("nilptr", (*int)(nil))
+}
+`
+
+// TestNewCallbackRejectsNonFunctions checks the ejected NewCallback validates
+// before it reflects over a signature.
+//
+// purego's own NewCallback ranges over NumIn first and reaches its Kind check
+// only inside compileCallback, so a non-func panics with a reflect-internal
+// message and an untyped nil dereferences a nil Type (ebitengine/purego#507).
+// The ejected copy is ffi-eject's own source rather than vendored assembly, so
+// the ordering is fixed here rather than waited on upstream. What this test pins
+// is the message a consumer sees: naming the package and the mistake, not
+// "reflect: NumIn of non-func type".
+func TestNewCallbackRejectsNonFunctions(t *testing.T) {
+	skipUnlessCallbacksRunnable(t)
+
+	dir := newCallbackModule(t, "cbbadarg", defaultMaxCallbacks, false)
+	out := runCallbackMain(t, dir, "1", fmt.Sprintf(callbackBadArgMain, "cbbadarg"))
+
+	for _, c := range []struct{ name, want string }{
+		{"untypednil", "ffi: the type must be a function but was not"},
+		{"nilfunc", "ffi: function must not be nil"},
+		{"notfunc", "ffi: the type must be a function but was not"},
+		{"nilptr", "ffi: the type must be a function but was not"},
+	} {
+		want := c.name + "=panic:" + c.want
+		if !strings.Contains(out, want) {
+			t.Errorf("NewCallback(%s): missing %q in:\n%s", c.name, want, out)
+		}
+	}
+}

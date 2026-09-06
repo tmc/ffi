@@ -281,6 +281,14 @@ const callbackMaxFrame = 64 * ptrSize
 // and carry the closure's identity through that parameter instead.
 func NewCallback(fn any) uintptr {
 	ty := reflect.TypeOf(fn)
+	// Checked before NumIn, which panics with a reflect-internal message for a
+	// non-func and dereferences nil for an untyped nil (ebitengine/purego#507).
+	if ty == nil || ty.Kind() != reflect.Func {
+		panic("%[1]s: the type must be a function but was not")
+	}
+	if reflect.ValueOf(fn).IsNil() {
+		panic("%[1]s: function must not be nil")
+	}
 	for i := 0; i < ty.NumIn(); i++ {
 		in := ty.In(i)
 		if !in.AssignableTo(reflect.TypeFor[CDecl]()) {
