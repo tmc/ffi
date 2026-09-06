@@ -60,10 +60,16 @@ func RegisterLib(fptr any, handle uintptr, name string) {
 // func-typed argument to a [Register]ed function.
 //
 // fn must take arguments no wider than a uintptr and return zero or one
-// uintptr-sized value. The callback and its memory live for the life of the
-// process and are never released; purego guarantees at least 2000 callbacks per
-// process. On Windows, passing or returning structs through a callback is not
-// supported. See [purego.NewCallback].
+// uintptr-sized value. On Windows, passing or returning structs through a
+// callback is not supported. See [purego.NewCallback].
+//
+// The callback and its memory live for the life of the process and are never
+// released, and purego guarantees only 2000 of them. Registration does not
+// deduplicate: every call consumes an entry, even for a func value already
+// registered, so a callback created inside a loop eventually panics
+// (ebitengine/purego#521). A C API with a userdata or context parameter should
+// register one callback per signature and carry the closure's identity through
+// that parameter instead.
 func NewCallback(fn any) uintptr {
 	return purego.NewCallback(fn)
 }
