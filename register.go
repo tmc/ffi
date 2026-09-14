@@ -64,7 +64,7 @@ func RegisterLib(fptr any, handle uintptr, name string) {
 // callback is not supported. See [purego.NewCallback].
 //
 // The callback and its memory live for the life of the process and are never
-// released, and purego guarantees only 2000 of them. Registration does not
+// released, and purego guarantees only 1024 of them. Registration does not
 // deduplicate: every call consumes an entry, even for a func value already
 // registered, so a callback created inside a loop eventually panics
 // (ebitengine/purego#521). A C API with a userdata or context parameter should
