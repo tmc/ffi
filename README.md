@@ -147,6 +147,14 @@ path. Struct-by-value is
 amd64/arm64 only (every target here qualifies); the Go struct must carry the same
 field padding as the C struct, since neither purego nor ffi can verify it.
 
+Matching the padding is necessary but not sufficient. purego misplaces the fields
+of a struct whose fields are not all the same width on amd64, and passes a struct
+holding both an integer and a float in a floating-point register on arm64 outside
+darwin; both hand the callee wrong values with no error (ebitengine/purego#520,
+#522). Keep struct arguments to uniformly sized fields — the `point` above is
+safe — or pass a pointer. `ffitest` has a test for each, skipped on the affected
+platform.
+
 ## Consuming ffi
 
 Most consumers do **not** import `github.com/tmc/ffi`. They *eject* a copy of the
@@ -390,6 +398,15 @@ consumers may build either way, CI must exercise both:
 
     CGO_ENABLED=1 go test ./...
     CGO_ENABLED=0 go test ./...
+
+On an arm64 Mac the amd64 leg is worth running too, since the struct-placement
+bugs noted above are amd64-only and the cc fixtures build for the test binary's
+architecture rather than the host's. `GOARCH=amd64 go test ./...` needs a working
+`go_darwin_amd64_exec` on PATH; where that wrapper is missing or broken, build the
+test binary and run it under Rosetta directly:
+
+    GOARCH=amd64 go test -c -o "$TMPDIR/ffitest.test" ./ffitest
+    (cd ffitest && "$TMPDIR/ffitest.test")
 
 The tests are split by what they need to see. `ffitest` is the black-box
 conformance suite: it uses only the exported API, which is what lets `ffi-eject`
