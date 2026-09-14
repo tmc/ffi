@@ -29,7 +29,18 @@ int64_t scale(int64_t n, float f) { return n * (int64_t)f; }
 		ext = ".dylib"
 	}
 	lib := filepath.Join(dir, "lib"+ext)
-	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
+	ccArgs := []string{"-shared", "-fPIC", "-o", lib, src}
+	if runtime.GOOS == "darwin" {
+		// Under Rosetta the test binary is amd64 while cc defaults to the host's
+		// arm64, and dlopen then rejects the library as an incompatible
+		// architecture. Name the architecture the binary was built for.
+		arch := runtime.GOARCH
+		if arch == "amd64" {
+			arch = "x86_64"
+		}
+		ccArgs = append([]string{"-arch", arch}, ccArgs...)
+	}
+	if out, err := exec.Command("cc", ccArgs...).CombinedOutput(); err != nil {
 		fmt.Printf("cc: %v\n%s", err, out)
 		return
 	}
@@ -73,7 +84,18 @@ point shift(point p, int64_t dx, int64_t dy) { point r = { p.x+dx, p.y+dy }; ret
 		ext = ".dylib"
 	}
 	lib := filepath.Join(dir, "lib"+ext)
-	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, src).CombinedOutput(); err != nil {
+	ccArgs := []string{"-shared", "-fPIC", "-o", lib, src}
+	if runtime.GOOS == "darwin" {
+		// Under Rosetta the test binary is amd64 while cc defaults to the host's
+		// arm64, and dlopen then rejects the library as an incompatible
+		// architecture. Name the architecture the binary was built for.
+		arch := runtime.GOARCH
+		if arch == "amd64" {
+			arch = "x86_64"
+		}
+		ccArgs = append([]string{"-arch", arch}, ccArgs...)
+	}
+	if out, err := exec.Command("cc", ccArgs...).CombinedOutput(); err != nil {
 		fmt.Printf("cc: %v\n%s", err, out)
 		return
 	}

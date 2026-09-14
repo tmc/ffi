@@ -311,7 +311,18 @@ func newCallbackModuleC(t testing.TB, name string, maxCB int, withFakecgo bool, 
 	csrc := filepath.Join(t.TempDir(), "apply.c")
 	writeFile(t, csrc, csrcText)
 	lib := filepath.Join(dir, "libapply.dylib")
-	if out, err := exec.Command("cc", "-shared", "-fPIC", "-o", lib, csrc).CombinedOutput(); err != nil {
+	ccArgs := []string{"-shared", "-fPIC", "-o", lib, csrc}
+	if runtime.GOOS == "darwin" {
+		// Under Rosetta the test binary is amd64 while cc defaults to the host's
+		// arm64, and dlopen then rejects the library as an incompatible
+		// architecture. Name the architecture the binary was built for.
+		arch := runtime.GOARCH
+		if arch == "amd64" {
+			arch = "x86_64"
+		}
+		ccArgs = append([]string{"-arch", arch}, ccArgs...)
+	}
+	if out, err := exec.Command("cc", ccArgs...).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 
