@@ -759,11 +759,11 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 	// linking beside a cgo package such as stock purego's loader. Keep only
 	// our TEXT entry points prefixed; share the actual C linker symbols.
 	for _, name := range []string{"dlopen", "dlsym", "dlerror", "dlclose"} {
-		jump := "JMP " + o.prefix + "purego_" + name + "(SB)"
+		jump := "\tJMP " + o.prefix + "purego_" + name + "(SB)"
 		if strings.Count(stubsSrc, jump) != 1 {
 			return nil, fmt.Errorf("purego dlfcn_stubs.s %s jump changed; review inline loader target", name)
 		}
-		stubsSrc = strings.ReplaceAll(stubsSrc, jump, "\n#ifdef GOOS_darwin\n\t"+jump+"\n#else\n\tJMP "+name+"(SB)\n#endif")
+		stubsSrc = strings.ReplaceAll(stubsSrc, jump, "#ifdef GOOS_darwin\n"+jump+"\n#else\n\tJMP "+name+"(SB)\n#endif")
 	}
 
 	out = append(out, plannedFile{

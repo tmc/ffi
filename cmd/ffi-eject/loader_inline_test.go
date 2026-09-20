@@ -93,6 +93,12 @@ func TestInlineLoaderStubsBuild(t *testing.T) {
 	if err := run(o); err != nil {
 		t.Fatal(err)
 	}
+	stubs := readFile(t, filepath.Join(o.out, "vendor_dlfcn_stubs.s"))
+	for i, line := range strings.Split(stubs, "\n") {
+		if strings.TrimRight(line, " \t") != line {
+			t.Errorf("vendor_dlfcn_stubs.s:%d: trailing whitespace", i+1)
+		}
+	}
 	for _, goos := range []string{"darwin", "linux", "freebsd", "netbsd"} {
 		for _, goarch := range []string{"amd64", "arm64"} {
 			for _, cgo := range []bool{false, true} {
