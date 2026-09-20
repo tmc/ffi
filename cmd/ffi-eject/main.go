@@ -14,7 +14,8 @@
 //
 //   - inline: additionally eject purego's syscallX trampoline asm + dlfcn loader
 //     with symbol prefixing, so the consumer has NO purego dependency at all.
-//     Requires -prefix; incompatible with -with-register. Darwin-proven; the
+//     Requires -prefix. With -with-register, emits the local ARM64 RegisterFunc
+//     marshaler instead of the stock reflection tier. Darwin-proven; the
 //     emitted linux/freebsd/netbsd loaders are for build coverage and their
 //     coexistence is not yet proven. Higher maintenance than linkname.
 //
@@ -64,8 +65,7 @@
 // runtime.set_crosscall2 by fixed name, so a prefix would disconnect the bootstrap
 // rather than relocate it. One binary therefore holds exactly one fakecgo, and
 // linking such a package beside stock purego fails with a duplicated-definition
-// error. -with-register is the opposite constraint — it requires purego — so the two
-// flags cannot be combined.
+// error. Inline -with-register uses the local marshaler and adds no purego import.
 //
 // -with-callbacks adds the inbound direction: purego's callbackasm1 trampoline per
 // architecture, a generated dispatch table sized by -max-callbacks, and a NewCallback
@@ -75,7 +75,7 @@
 // CGO_ENABLED=1 and fakecgo under 0, both by fixed name — so callbacks need one of
 // those two, exactly as the rest of inline mode does. Struct arguments and returns in
 // callbacks are refused at registration rather than misplaced at call time: they need
-// the by-value classification neither mode ejects.
+// inbound by-value classification that the callback tier does not implement.
 //
 // Every copied file carries a provenance banner naming the tmc/ffi and purego
 // versions it was cut against and the command that regenerates it. Re-running that
@@ -120,10 +120,9 @@ func main() {
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
 	flag.BoolVar(&opt.withConformance, "with-conformance-tests", true,
 		"emit the tmc/ffi conformance suite into the ejected package, so the copy is "+
-			"checked behaviorally rather than only by comparing bytes with upstream "+
-			"(linkname mode only)")
+			"checked behaviorally rather than only by comparing bytes with upstream")
 	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
-	flag.BoolVar(&opt.withRegister, "with-register", false, "also eject the reflection tier (forces a stock purego dependency; not zero-dep)")
+	flag.BoolVar(&opt.withRegister, "with-register", false, "eject registration: stock Register in linkname mode; local ARM64 RegisterFunc in inline mode")
 	flag.BoolVar(&opt.withFakecgo, "with-fakecgo", false,
 		"also vendor purego's internal/fakecgo into <o>/internal/fakecgo, so inline mode builds under CGO_ENABLED=0 (inline mode; the binary must then contain no other fakecgo)")
 	flag.BoolVar(&opt.withCallbacks, "with-callbacks", false,
@@ -222,11 +221,6 @@ var flagRules = []flagRule{{
 	why:     "-patch only applies to -mode=inline",
 	bad:     func(o options) bool { return o.patchDir != "" && o.mode != "inline" },
 	example: options{mode: "linkname", patchDir: "./p"},
-}, {
-	flags:   []string{"-with-register", "-mode"},
-	why:     "-with-register is incompatible with -mode=inline zero-dep output",
-	bad:     func(o options) bool { return o.mode == "inline" && o.withRegister },
-	example: options{mode: "inline", prefix: "x_", withRegister: true},
 }, {
 	// Linkname mode keeps stock purego as a dependency and gets fakecgo from it;
 	// a second copy would be a duplicate definition of _cgo_init.

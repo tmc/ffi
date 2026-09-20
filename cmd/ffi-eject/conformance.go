@@ -137,7 +137,10 @@ func conformanceFiles(o options) []string {
 	if o.withLoader {
 		files = append(files, conformanceLoader...)
 	}
-	if o.withRegister {
+	if o.withRegister && o.mode == "inline" {
+		files = append(files, "register_func_test.go")
+	}
+	if o.withRegister && o.mode == "linkname" {
 		files = append(files, conformanceRegister...)
 	}
 	return files

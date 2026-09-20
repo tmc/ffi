@@ -442,3 +442,48 @@ Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
 excluded: their `float32` argument encoding differs (big-endian high-half on
 s390x; NaN-boxing on loong64/riscv64) and is not yet handled or tested here, so a
 `float32` call would silently miscompute.
+
+### Local ARM64 struct registration
+
+`RegisterFunc(&fn, address) error` uses the local marshaler on linux/arm64 and
+darwin/arm64. Unlike `Register`, it does not call purego's reflective marshaler.
+It copies small non-HFA structs as integer memory chunks, including the final
+partial word of a 12-byte struct. This avoids the reported three-int32 argument
+truncation and mixed int64/float64 placement defects in stock registration.
+
+This initial API accepts fixed signatures whose arguments fit in eight integer
+and eight float registers: scalar integers, bools, floats, pointers, and plain-data
+structs of 1–16 bytes. Results may be scalar or small non-HFA structs. It rejects
+HFA, large structs, pointer fields in structs, unexported or blank fields, strings,
+slices, function values, variadics, stack arguments, and unsupported platforms.
+Go struct layout must match C. Pointer arguments are pinned during the call;
+retained pointers and addresses already converted to uintptr remain the caller's
+responsibility. Check the returned error: an unsupported signature leaves the
+function variable unchanged. Do not fall back to stock registration for it.
+
+Inline ejection includes this API with `-with-register`; linkname mode retains
+its existing stock `Register` API. For example, from the `cmd/ffi-eject` module:
+
+```sh
+go run . -src ../.. -mod "$CONSUMER" -o "$CONSUMER/internal/ffi" \
+  -mode inline -pkg ffi -prefix nvidiaffi_ \
+  -target darwin/arm64,linux/arm64 -with-register -purego-version v0.11.0
+```
+
+The consumer module must resolve the pinned purego source (`go mod download github.com/ebitengine/purego`). Use `CGO_ENABLED=1` when its loader or other
+packages still import stock purego. `-with-fakecgo` is only for binaries with no
+other fakecgo copy. `NewCallback` remains a separate `-with-callbacks` option.
+
+Keep the FFI source revision, purego version, target list, and options pinned in
+the regeneration workflow. The marshaler is a versioned FFI source file copied
+with the normal provenance banner; it is not an assembly `-patch`, and editing
+the ejected copy is not durable. Re-run the same command with `-verify` to detect
+drift, and run the emitted conformance tests on each deployment target. The
+conformance suite checks the exact 12-byte input, independent return and identity,
+8/16-byte controls, mixed fields, and a following scalar/pointer in a subprocess.
+The ejector's regression test also corrupts the last struct word and requires
+both the behavioral check and the drift check to fail.
+
+The argument allocation follows [AAPCS64 rules B.5 and C.12](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
+within the supported register-only subset. Darwin and Linux runtime receipts
+must be recorded separately; a Darwin pass does not qualify DGX or NCCL calls.

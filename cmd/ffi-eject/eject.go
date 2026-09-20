@@ -189,6 +189,14 @@ func planInline(o options) ([]plannedFile, error) {
 		})
 	}
 
+	if o.withRegister {
+		content, err := copyBridgeFile(src, "register_func.go", o.pkg, banner)
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, plannedFile{name: "register_func.go", origin: "copy:" + filepath.Join(src, "register_func.go"), content: content})
+	}
+
 	patches, err := loadPatches(o.patchDir)
 	if err != nil {
 		return nil, err
@@ -257,7 +265,7 @@ func resolveFFISource(o options) (string, error) {
 // which is why it is a union rather than per-mode: a file this binary knows about at
 // all is one it was built after.
 func knownSources() map[string]bool {
-	known := make(map[string]bool)
+	known := map[string]bool{"register_func.go": true}
 	for _, list := range [][]string{linknameBridgeFiles, loaderFiles, inlineBridgeFiles, registerFiles} {
 		for _, name := range list {
 			known[name] = true
@@ -888,6 +896,16 @@ This package was ejected in inline mode from purego %s. It vendors purego's
 syscallX trampoline and dlfcn loader stubs with a caller-provided symbol prefix,
 so the package has no github.com/ebitengine/purego dependency and can coexist in
 one binary with stock purego.
+
+With -with-register, register_func.go supplies the local, error-returning
+RegisterFunc API for linux/arm64 and darwin/arm64. This is tmc/ffi code copied
+with its source provenance, not a patch to purego RegisterFunc. Small non-HFA
+structs are copied as complete integer memory chunks, including a partial final
+word. Unsupported signatures return an error and leave the destination unchanged;
+consumers must check that error and must not fall back to stock registration.
+Strings, slices, callbacks as arguments, HFA, structs over 16 bytes, pointer fields
+in structs, and register exhaustion are unsupported. NewCallback is a separate
+-with-callbacks tier. Go and C layouts must match, including padding.
 
 The inline coexistence gate is proven on darwin/amd64 and darwin/arm64. Linux,
 FreeBSD, and NetBSD dynamic-import files are emitted with build tags for future
