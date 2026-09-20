@@ -731,6 +731,15 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 	if err != nil {
 		return nil, err
 	}
+	// Upstream uses its cgo loader on ELF when cgo is enabled and excludes
+	// these stubs. Inline mode always uses our assembly-backed loader, so its
+	// stubs must remain available in both cgo configurations.
+	const upstreamTag = "//go:build darwin || !cgo && (freebsd || linux || netbsd) && !faketime"
+	const inlineTag = "//go:build darwin || (freebsd || linux || netbsd) && !faketime"
+	if !strings.Contains(stubsSrc, upstreamTag+"\n") {
+		return nil, fmt.Errorf("purego dlfcn_stubs.s build constraint changed; review inline loader coverage")
+	}
+	stubsSrc = strings.Replace(stubsSrc, upstreamTag, inlineTag, 1)
 	stubsSrc = vendorcore.StripSPDX(stubsSrc)
 	stubHeaders, err := vendorHeaders(stubsSrc, puregoSrc, puregoVersion, seenHeaders, patches)
 	if err != nil {
@@ -738,16 +747,29 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 	}
 	out = append(out, stubHeaders...)
 	stubsSrc = vendorcore.RenameIncludes(stubsSrc, vendorHeaderName)
-	stubsNote := "dlopen/dlsym/dlclose/dlerror stubs, prefixed for coexistence with stock purego."
+	stubsNote := "Prefixed dlfcn stubs. ELF stubs remain enabled with cgo and call the unprefixed C linker symbols."
 	stubsOrigin := "copy:" + filepath.Join(puregoSrc, "dlfcn_stubs.s")
 	if stubsPatched {
 		stubsNote += " " + patchNote("dlfcn_stubs.s")
 	}
 	stubsOrigin = originPrefix(stubsPatched) + stubsOrigin
+	stubsSrc = vendorcore.ApplyPrefix(o.prefix, stubsSrc)
+	// On ELF, cgo records dlopen and its peers under their C names. Calling a
+	// separate prefixed dynamic alias leaves an unresolved SDYNIMPORT when
+	// linking beside a cgo package such as stock purego's loader. Keep only
+	// our TEXT entry points prefixed; share the actual C linker symbols.
+	for _, name := range []string{"dlopen", "dlsym", "dlerror", "dlclose"} {
+		jump := "JMP " + o.prefix + "purego_" + name + "(SB)"
+		if strings.Count(stubsSrc, jump) != 1 {
+			return nil, fmt.Errorf("purego dlfcn_stubs.s %s jump changed; review inline loader target", name)
+		}
+		stubsSrc = strings.ReplaceAll(stubsSrc, jump, "\n#ifdef GOOS_darwin\n\t"+jump+"\n#else\n\tJMP "+name+"(SB)\n#endif")
+	}
+
 	out = append(out, plannedFile{
 		name:    "vendor_dlfcn_stubs.s",
 		origin:  stubsOrigin,
-		content: inlineHeader(puregoVersion, stubsNote) + "\n" + vendorcore.ApplyPrefix(o.prefix, stubsSrc),
+		content: inlineHeader(puregoVersion, stubsNote) + "\n" + stubsSrc,
 	})
 
 	if o.withCallbacks {
@@ -773,15 +795,21 @@ func generateInlineFiles(o options, puregoSrc, puregoVersion string, patches *pa
 		emit       func(string) string
 	}{
 		{"darwin", "Darwin dynamic imports for inline mode. This is the proven inline target.", emitDlfcnDarwin},
-		{"linux", "Linux dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnLinux},
+		{"linux", "Linux dynamic imports for inline mode, using the C linker symbol names for cgo coexistence.", emitDlfcnLinux},
 		{"freebsd", "FreeBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnFreeBSD},
 		{"netbsd", "NetBSD dynamic imports for inline mode. Emitted for build coverage; coexistence is not yet proven.", emitDlfcnNetBSD},
 	}
 	for _, d := range dlfcn {
+		content := vendorcore.ApplyPrefix(o.prefix, d.emit(o.pkg))
+		if d.goos != "darwin" {
+			for _, name := range []string{"dlopen", "dlsym", "dlerror", "dlclose"} {
+				content = vendorcore.ReplaceWholeWord(content, o.prefix+"purego_"+name, name)
+			}
+		}
 		out = append(out, plannedFile{
 			name:    "vendor_dlfcn_" + d.goos + ".go",
 			origin:  "emit:inline-dlfcn-" + d.goos,
-			content: inlineHeader(puregoVersion, d.note) + "\n" + vendorcore.ApplyPrefix(o.prefix, d.emit(o.pkg)),
+			content: inlineHeader(puregoVersion, d.note) + "\n" + content,
 		})
 	}
 
@@ -907,10 +935,11 @@ Strings, slices, callbacks as arguments, HFA, structs over 16 bytes, pointer fie
 in structs, and register exhaustion are unsupported. NewCallback is a separate
 -with-callbacks tier. Go and C layouts must match, including padding.
 
-The inline coexistence gate is proven on darwin/amd64 and darwin/arm64. Linux,
-FreeBSD, and NetBSD dynamic-import files are emitted with build tags for future
-validation, but they are not claimed supported until a coexistence test links and
-runs there.
+The inline coexistence gate has run on darwin/amd64, darwin/arm64 and linux/arm64.
+The loader regression covers runtime/cgo, fakecgo, and stock-purego coexistence.
+On ELF the local assembly stubs are prefixed, but their C import names are shared
+with cgo's linker symbols. The stubs remain enabled with cgo: excluding them would
+make the loader call a data address. FreeBSD and NetBSD remain build-only targets.
 
 By default inline mode requires CGO_ENABLED=1. It vendors the syscall trampoline and
 dlfcn loader but not purego's fakecgo, so under CGO_ENABLED=0 there is no

@@ -184,9 +184,9 @@ repository root does not work** — the root module does not contain that packag
 - **`inline`** — additionally vendors purego's `syscallX` trampoline and dlfcn loader
   with symbol prefixing, so the consumer has **no** purego dependency. Requires
   `-prefix` (so the vendored globals cannot collide with a real purego in the same
-  binary) and is incompatible with `-with-register`. Darwin-proven; the emitted
-  linux/freebsd/netbsd loaders are there for build coverage and their coexistence is
-  not yet proven. Higher maintenance than `linkname`.
+  binary). `-with-register` adds the local ARM64 registrar. Loader coexistence
+  is tested on Darwin and Linux ARM64; FreeBSD and NetBSD have build coverage
+  only. Higher maintenance than `linkname`.
 
   Inline mode builds under `CGO_ENABLED=1` only, because it does not vendor purego's
   cgo bootstrap; the emitted `vendor_cgo0_stub.go` says so at init. Pass

@@ -16,8 +16,8 @@
 //     with symbol prefixing, so the consumer has NO purego dependency at all.
 //     Requires -prefix. With -with-register, emits the local ARM64 RegisterFunc
 //     marshaler instead of the stock reflection tier. Darwin-proven; the
-//     emitted linux/freebsd/netbsd loaders are for build coverage and their
-//     coexistence is not yet proven. Higher maintenance than linkname.
+//     Linux ARM64 loader is also tested; FreeBSD and NetBSD have build coverage
+//     only. Higher maintenance than linkname.
 //
 // Inline mode vendors purego's assembly rather than linking against it, which
 // makes local changes to that assembly possible: a fix not yet upstream, or a
