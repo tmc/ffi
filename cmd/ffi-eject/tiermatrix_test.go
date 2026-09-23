@@ -29,7 +29,7 @@ func TestTierMatrixBuilds(t *testing.T) {
 		t.Skip("ejected conformance suite is Unix-tagged")
 	}
 
-	const puregoVersion = "v0.11.0"
+	const puregoVersion = "v0.11.1"
 	repo := repoRoot(t)
 
 	// Inline mode always emits its own loader and rejects the reflection tier, so it
@@ -128,7 +128,7 @@ func TestInlineCrossBuilds(t *testing.T) {
 		t.Skip("ejects and cross-assembles ten targets")
 	}
 
-	const puregoVersion = "v0.11.0"
+	const puregoVersion = "v0.11.1"
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"),
 		"module example.com/crossbuild\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+puregoVersion+"\n")
