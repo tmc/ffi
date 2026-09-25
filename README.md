@@ -54,6 +54,20 @@ _, rf1 := ffi.CallFloat(powf, 2, &args, floatMask)
 result := math.Float32frombits(uint32(rf1)) // 1024
 ```
 
+`CallWidths` and `CallFloatWidths` also take each argument's size, 2 bits per
+position (`ffi.Width8`, the zero value, or `Width1`, `Width2`, `Width4`). Only
+darwin/arm64 needs them: Apple's arm64 ABI packs arguments past the eighth integer
+register at their natural size on the stack, so a narrow argument there, such as
+`cublasSgemm`'s `int lda`, moves every later stack argument unless its width is
+given. The other platforms give every stack argument an 8-byte slot and ignore
+the widths.
+
+```go
+// f(int64 ×8, int32 x, int8 y): x and y are on the stack.
+const widths = ffi.Width4<<(2*8) | ffi.Width1<<(2*9)
+r1, _, _ := ffi.CallWidths(fn, 10, &args, 0, widths)
+```
+
 `Open`/`Sym`/`Close` are a thin cross-platform loader (purego's `Dlopen`/`Dlsym` on
 Unix, `LoadLibrary`/`GetProcAddress` on Windows) so the same code loads symbols on
 every platform. You can still use purego's loader directly on Unix if you prefer.
