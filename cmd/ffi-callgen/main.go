@@ -54,6 +54,13 @@
 // (float result) with a compile-time-constant argument count and float mask. The one
 // allocation the call path makes is the dispatch shadow struct inside ffi (see
 // ffi's dispatch_purego.go), shared by every wrapper.
+//
+// Integer arguments are uintptr words, so a wrapper does not know the C width of
+// the argument it passes. That matters on darwin/arm64, where Apple's ABI packs
+// arguments past the eighth integer register at their natural size: a wrapper
+// with more than eight integer words cannot pass an int32, int16, int8, or bool in
+// those positions. Call such a function through ffi.CallWidths, or generate a typed
+// wrapper for it with cmd/ffi-gen.
 package main
 
 import (
@@ -576,6 +583,11 @@ var tmpl = template.Must(template.New("calls").Funcs(funcs).Parse(`// Code gener
 // own, and the call path is allocation-free in the steady state (ffi pools its
 // dispatch argument block).
 //
+// Each integer word is passed as a full 8 bytes. On darwin/arm64 a C argument
+// narrower than that (int32, int16, int8, bool) past the eighth integer register
+// is packed at its natural size on the stack, which these wrappers cannot express;
+// call such a function through ffi.CallWidths instead.
+//
 // Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr in
 // a call argument is kept alive and unmoved for the duration of the call. Callers
 // therefore do not need a separate runtime.KeepAlive for pointers passed directly as
@@ -641,6 +653,10 @@ var puregoTmpl = template.Must(template.New("purego").Funcs(funcs).Parse(`// Cod
 // integer or pointer argument to uintptr at the call site. Each wrapper returns the
 // integer result register (uintptr); a float-argument wrapper returns the C
 // function's integer/handle result, not a float.
+//
+// Each integer word is passed as a full 8 bytes. On darwin/arm64 a C argument
+// narrower than that (int32, int16, int8, bool) past the eighth integer register
+// is packed at its natural size on the stack, which these wrappers cannot express.
 //
 // Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr
 // in a call argument is kept alive and unmoved for the call. Note purego.SyscallN is

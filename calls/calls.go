@@ -13,6 +13,11 @@
 // own, and the call path is allocation-free in the steady state (ffi pools its
 // dispatch argument block).
 //
+// Each integer word is passed as a full 8 bytes. On darwin/arm64 a C argument
+// narrower than that (int32, int16, int8, bool) past the eighth integer register
+// is packed at its natural size on the stack, which these wrappers cannot express;
+// call such a function through ffi.CallWidths instead.
+//
 // Each wrapper is marked //go:uintptrescapes, so a Go pointer converted to uintptr in
 // a call argument is kept alive and unmoved for the duration of the call. Callers
 // therefore do not need a separate runtime.KeepAlive for pointers passed directly as

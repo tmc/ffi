@@ -296,6 +296,9 @@ generated wrapper carries `//go:uintptrescapes`, so a Go pointer converted to
 `uintptr` **in the wrapper's own argument list** is pinned for the duration of the
 call and needs no separate guard from the caller. The lower-level `Call`/`CallFloat`
 do not pin — see [Keeping pointer arguments alive](#keeping-pointer-arguments-alive).
+The wrappers pass every integer as an 8-byte word, so on darwin/arm64 a C function
+with an `int`, `short`, `char`, or `bool` past its eighth integer argument needs
+`CallWidths` or an ffi-gen wrapper instead.
 
 ## How it works
 
