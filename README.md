@@ -115,6 +115,15 @@ func Powf(fn uintptr, x, y float32) float32 {
 }
 ```
 
+A signature with an integer narrower than 8 bytes calls `CallWidths` or
+`CallFloatWidths` with a constant widths mask, so its stack arguments are laid out
+correctly on darwin/arm64:
+
+```go
+// Tail(a1, a2, a3, a4, a5, a6, a7, a8 int64, x int32, y uint8) int64
+r1, _, _ := ffi.CallWidths(fn, 10, &args, 0, ffi.Width4<<(2*8)|ffi.Width1<<(2*9))
+```
+
 Pass pointers and structs as `uintptr`. ffi-gen is fail-closed: it refuses a
 signature it cannot express (more than 8 floating-point arguments, or an
 unsupported type) rather than emit a wrapper that miscalls.

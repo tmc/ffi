@@ -31,6 +31,10 @@
 //	float slot:   float32, float64
 //	result:       any of the above, or empty for no result
 //
+// A wrapper calls ffi.Call or ffi.CallFloat, or ffi.CallWidths or
+// ffi.CallFloatWidths with a constant widths mask when an integer parameter is
+// narrower than 8 bytes, which darwin/arm64 needs to place stack arguments.
+//
 // From a header, C pointers and arrays become uintptr and integer/floating-point
 // scalars map by width. ffi-gen is fail-closed: it refuses a signature it cannot
 // express correctly (more than 8 floating-point arguments, more than ffi.MaxArgs

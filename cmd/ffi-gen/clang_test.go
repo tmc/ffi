@@ -54,7 +54,7 @@ void my_free(void *p);
 		"func MyPowf(fn uintptr, x float32, y float32) float32 {",
 		"ffi.CallFloat(fn, 2, &args, 3)", // both floats
 		"func MyLdexp(fn uintptr, x float64, n int32) float64 {",
-		"ffi.CallFloat(fn, 2, &args, 1)", // only x is float
+		"ffi.CallFloatWidths(fn, 2, &args, 1, ffi.Width4<<(2*1))", // only x is float; n is a C int
 		"func MyCmp(fn uintptr, a uintptr, b uintptr, n uint64) int32 {",
 		"ffi.Call(fn, 3, &args, 0)", // pointers -> uintptr, no floats
 		"func MyFree(fn uintptr, p uintptr) {",

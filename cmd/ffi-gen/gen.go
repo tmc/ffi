@@ -42,6 +42,34 @@ func classify(typ string) (kind, error) {
 	return 0, fmt.Errorf("unsupported type %q (pass pointers and structs as uintptr)", typ)
 }
 
+// widthCode returns the ffi width constant for an integer type narrower than 8
+// bytes, or "" for a full word. Floating-point types also get "": ffi-gen allows at
+// most 8 of them, so each has a register of its own and never reaches the stack,
+// the only place a width matters.
+func widthCode(typ string) string {
+	switch typ {
+	case "int8", "uint8":
+		return "ffi.Width1"
+	case "int16", "uint16":
+		return "ffi.Width2"
+	case "int32", "uint32":
+		return "ffi.Width4"
+	}
+	return ""
+}
+
+// widths returns a constant expression for the widths mask of params, such as
+// "ffi.Width4<<(2*8) | ffi.Width1<<(2*9)", or "" if every position is a full word.
+func widths(params []param) string {
+	var terms []string
+	for i, p := range params {
+		if code := widthCode(p.typ); code != "" {
+			terms = append(terms, fmt.Sprintf("%s<<(2*%d)", code, i))
+		}
+	}
+	return strings.Join(terms, " | ")
+}
+
 // parseSpecs parses the spec source into signatures, ignoring blank lines and
 // lines beginning with #.
 func parseSpecs(src string) ([]spec, error) {
@@ -219,20 +247,26 @@ func emit(b *bytes.Buffer, s spec) {
 		resultKind, _ = classify(s.result)
 	}
 
-	// The call.
+	// The call. A signature with a narrow integer argument passes its widths,
+	// which darwin/arm64 needs to lay out stack arguments; the rest use the plain
+	// entry points.
+	call, callFloat, w := "ffi.Call", "ffi.CallFloat", ""
+	if ws := widths(s.params); ws != "" {
+		call, callFloat, w = "ffi.CallWidths", "ffi.CallFloatWidths", ", "+ws
+	}
 	switch {
 	case hasResult && resultKind == kindFloat:
-		fmt.Fprintf(b, "\t_, rf1 := ffi.CallFloat(fn, %d, &args, %d)\n", n, mask)
+		fmt.Fprintf(b, "\t_, rf1 := %s(fn, %d, &args, %d%s)\n", callFloat, n, mask, w)
 		if s.result == "float32" {
 			fmt.Fprintf(b, "\treturn math.Float32frombits(uint32(rf1))\n")
 		} else {
 			fmt.Fprintf(b, "\treturn math.Float64frombits(uint64(rf1))\n")
 		}
 	case hasResult:
-		fmt.Fprintf(b, "\tr1, _, _ := ffi.Call(fn, %d, &args, %d)\n", n, mask)
+		fmt.Fprintf(b, "\tr1, _, _ := %s(fn, %d, &args, %d%s)\n", call, n, mask, w)
 		fmt.Fprintf(b, "\treturn %s(r1)\n", s.result)
 	default:
-		fmt.Fprintf(b, "\tffi.Call(fn, %d, &args, %d)\n", n, mask)
+		fmt.Fprintf(b, "\t%s(fn, %d, &args, %d%s)\n", call, n, mask, w)
 	}
 	b.WriteString("}\n")
 }

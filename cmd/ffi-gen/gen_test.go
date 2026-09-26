@@ -36,6 +36,45 @@ func TestParseAndGenerate(t *testing.T) {
 	}
 }
 
+// TestWidths checks that a signature with an integer argument narrower than 8
+// bytes passes its widths, and that one without keeps the plain entry points.
+// Float positions are left at Width8: they never reach the stack.
+func TestWidths(t *testing.T) {
+	tests := []struct {
+		name, spec, want string
+	}{
+		{"wide", "F(a int64, b uintptr, c int, d float32) int64", "ffi.Call(fn, 4, &args, 8)"},
+		{"float wide", "F(a int64, b float32) float32", "ffi.CallFloat(fn, 2, &args, 2)"},
+		{"void", "F(a int32)", "ffi.CallWidths(fn, 1, &args, 0, ffi.Width4<<(2*0))"},
+		{"float result", "F(a float64, b uint16) float64", "ffi.CallFloatWidths(fn, 2, &args, 1, ffi.Width2<<(2*1))"},
+		{
+			"stack",
+			"F(a1, a2, a3, a4, a5, a6, a7, a8 int64, x int32, y int16, z uint8, w int64) int64",
+			"ffi.CallWidths(fn, 12, &args, 0, ffi.Width4<<(2*8)|ffi.Width2<<(2*9)|ffi.Width1<<(2*10))",
+		},
+		{
+			"all codes",
+			"F(a int8, b uint8, c int16, d uint16, e int32, f uint32) int64",
+			"ffi.Width1<<(2*0)|ffi.Width1<<(2*1)|ffi.Width2<<(2*2)|ffi.Width2<<(2*3)|ffi.Width4<<(2*4)|ffi.Width4<<(2*5))",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			specs, err := parseSpecs(tt.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, err := generate("p", specs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(code), tt.want) {
+				t.Errorf("generated code missing %q\n---\n%s", tt.want, code)
+			}
+		})
+	}
+}
+
 // TestIntegerOnlyOmitsMath checks that a spec with no float arguments or
 // results generates no math import; an unused import would not compile.
 func TestIntegerOnlyOmitsMath(t *testing.T) {
