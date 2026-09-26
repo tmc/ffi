@@ -11,6 +11,11 @@
 //     purego.syscallXABI0, so the consumer still imports STOCK purego (no
 //     replace directive) but gets the zero-alloc funnel + generated wrappers.
 //     Small footprint, no vendored assembly, every architecture purego supports.
+//     go.mod can only require a minimum purego, so the eject also emits
+//     purego_version_gate.go, which panics at package init if the binary links a
+//     purego version other than the one the copy was ejected against. A build
+//     with no build info, without purego, or with purego replaced by a local
+//     directory is not checked.
 //
 //   - inline: additionally eject purego's syscallX trampoline asm + dlfcn loader
 //     with symbol prefixing, so the consumer has NO purego dependency at all.
@@ -115,7 +120,7 @@ func main() {
 	flag.StringVar(&opt.prefix, "prefix", "", "fork-unique symbol prefix (inline mode) so the ejected code coexists with purego")
 	flag.StringVar(&opt.targets, "target", "", "comma-separated GOOS/GOARCH pairs to emit for, e.g. darwin/arm64,linux/amd64 (inline mode; default: every supported platform)")
 	flag.StringVar(&opt.patchDir, "patch", "", "directory of <upstream-name>.patch files to apply to purego's vendored assembly (inline mode)")
-	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod (default: resolve from -mod)")
+	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod and version gate (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
 	flag.BoolVar(&opt.withConformance, "with-conformance-tests", true,

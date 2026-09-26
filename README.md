@@ -203,7 +203,10 @@ repository root does not work** — the root module does not contain that packag
 - **`linkname`** (default) — the ejected bridge keeps its `//go:linkname` to purego's
   trampoline, so the consumer still depends on an unmodified, exactly-pinned purego,
   and gets the zero-alloc funnel plus the generated wrappers. Small footprint, no
-  vendored assembly, every architecture purego supports.
+  vendored assembly, every architecture purego supports. Because `go.mod` can only
+  require a *minimum*, the eject also emits `purego_version_gate.go`, which panics
+  at package init if the binary links any purego other than the version the copy
+  was ejected against (see [Stability / coupling](#stability--coupling)).
 - **`inline`** — additionally vendors purego's `syscallX` trampoline and dlfcn loader
   with symbol prefixing, so the consumer has **no** purego dependency. Requires
   `-prefix` (so the vendored globals cannot collide with a real purego in the same
@@ -239,7 +242,8 @@ repository root does not work** — the root module does not contain that packag
 ### What gets ejected
 
 The default set is the call bridge only: the funnel, the dispatch seam, the
-windows/amd64 path, a version-pinned `go.mod` fragment, and the ABI-guard tests. Two
+windows/amd64 path, a version-pinned `go.mod` fragment, the purego version gate
+(`linkname` mode), and the ABI-guard tests. Two
 tiers are opt-in, because most consumers do not use them:
 
 - **`-with-loader`** adds `Open`/`Sym`/`Close`. Consumers typically resolve symbols
@@ -415,6 +419,19 @@ consumer whose module graph requires a newer purego will build against that newe
 version, and the guard tests — which run here, not in downstream builds — will not
 catch a layout change. Downstream consumers that care should run this module's
 guard suite against their selected purego version in their own CI.
+
+An ejected `linkname` copy closes that gap at run time. Its
+`purego_version_gate.go` reads `debug.ReadBuildInfo` at package init and panics
+if the linked purego (the replacement's version, if replaced) is not the version
+the copy was ejected against, naming both versions and the regenerate command:
+
+    panic: ffi: linked github.com/ebitengine/purego v0.11.0, but this ejected bridge
+    was verified only against v0.11.1; [...] re-eject against v0.11.0 and re-run its
+    ABI guard tests: ffi-eject -o internal/ffi -pkg ffi
+
+A binary with no build info, without purego, or with purego replaced by a local
+directory (which has no version) is not checked. The check runs once at init;
+`Call` is unchanged.
 
 ## Testing — run BOTH CGO modes
 

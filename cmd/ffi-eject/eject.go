@@ -102,7 +102,9 @@ func run(o options) error {
 // planLinkname builds the file plan for the default linkname mode: copy the
 // bridge, emit a version-pinned go.mod fragment, and emit the ABI-guard test into
 // the consumer's tree (design R1/C3 — the guard fails loudly in the consumer's CI
-// if a purego bump drifts the syscallArgs layout the linkname depends on).
+// if a purego bump drifts the syscallArgs layout the linkname depends on). The
+// guard runs only in the consumer's own module graph, so the plan also carries
+// purego_version_gate.go, which checks the purego a binary actually links.
 func planLinkname(o options) ([]plannedFile, error) {
 	files := append([]string{}, linknameBridgeFiles...)
 	if o.withLoader {
@@ -140,6 +142,7 @@ func planLinkname(o options) ([]plannedFile, error) {
 		plannedFile{name: "abi_guard_ejected_test.go", origin: "emit:abi-guard", content: emitABIGuard(o.pkg, ver)},
 		plannedFile{name: "abi_guard_ejected_unix_test.go", origin: "emit:abi-guard-unix", content: emitABIGuardUnix(o.pkg)},
 		plannedFile{name: "fakecgo_assert.go", origin: "emit:fakecgo-assert", content: emitFakecgoAssert(o.pkg)},
+		plannedFile{name: "purego_version_gate.go", origin: "emit:purego-gate", content: emitPuregoGate(o.pkg, []string{ver}, regenCommand(o))},
 	)
 
 	if o.withWrappers {
@@ -858,14 +861,17 @@ func inlineHeader(puregoVersion, note string) string {
 }
 
 // emitGoModFragment returns the require line the consumer must have so the
-// linkname target resolves. The version is pinned EXACTLY (not a range): the
-// //go:linkname to purego.syscallXABI0 has no semver contract, so an unvetted
-// bump could silently drift the ABI (design R1).
+// linkname target resolves. The //go:linkname to purego.syscallXABI0 has no semver
+// contract, so an unvetted bump could silently drift the ABI (design R1). A require
+// line is only a minimum, though; purego_version_gate.go is what holds a
+// downstream build to the exact version.
 func emitGoModFragment(puregoVersion string) string {
 	return fmt.Sprintf(
-		"// ffi-eject linkname mode requires stock purego, pinned exactly.\n"+
-			"// A bump must be accompanied by re-running the ejected ABI-guard test.\n"+
-			"require github.com/ebitengine/purego %s\n", puregoVersion)
+		"// ffi-eject linkname mode requires stock purego %[1]s exactly.\n"+
+			"// go.mod can only state a minimum, so purego_version_gate.go panics at\n"+
+			"// init if a build links any other version. A bump must be accompanied by\n"+
+			"// re-ejecting and re-running the ejected ABI-guard test.\n"+
+			"require github.com/ebitengine/purego %[1]s\n", puregoVersion)
 }
 
 func emitInlineGoModFragment() string {
