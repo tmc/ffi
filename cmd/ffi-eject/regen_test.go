@@ -78,6 +78,7 @@ var regenSetters = map[string]func(*options){
 	"mode":            func(o *options) { o.mode = "inline" },
 	"prefix":          func(o *options) { o.prefix = "x_" },
 	"patchDir":        func(o *options) { o.patchDir = "./p" },
+	"withErrno":       func(o *options) { o.withErrno = true },
 	"targets":         func(o *options) { o.targets = "darwin/arm64" },
 	"withWrappers":    func(o *options) { o.withWrappers = true },
 	"callgenConfig":   func(o *options) { o.callgenConfig = "m.json" },

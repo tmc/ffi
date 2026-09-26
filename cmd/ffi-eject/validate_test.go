@@ -62,6 +62,8 @@ func TestFlagRulesAcceptLegalCombinations(t *testing.T) {
 		{"inline_target", options{mode: "inline", prefix: "x_", targets: "darwin/arm64"}},
 		{"inline_patch", options{mode: "inline", prefix: "x_", patchDir: "./p"}},
 		{"inline_fakecgo", options{mode: "inline", prefix: "x_", withFakecgo: true}},
+		{"inline_errno", options{mode: "inline", prefix: "x_", withErrno: true}},
+		{"inline_errno_patch_target", options{mode: "inline", prefix: "x_", withErrno: true, patchDir: "./p", targets: "linux/arm64"}},
 		{"inline_fakecgo_target_patch", options{mode: "inline", prefix: "x_", withFakecgo: true, targets: "darwin/arm64", patchDir: "./p"}},
 		{"inline_no_conformance", options{mode: "inline", prefix: "x_"}},
 	}

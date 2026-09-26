@@ -1,0 +1,22 @@
+--- a/sys_arm64.s
++++ b/sys_arm64.s
+@@ -128,6 +128,19 @@
+ 	MOVD (R0), R0
+ 	MOVD R0, syscallArgs_a3(R2) // save errno
+ #else
++#ifdef GOOS_linux
++	MOVD  ·errnoLocation(SB), R0 // libc's int *__errno_location(void), or 0 until init
++	CBZ   R0, noerrno
++	SUB   $16, RSP               // keep the structure pointer across the call
++	MOVD  R2, 8(RSP)
++	BL    (R0)
++	MOVD  8(RSP), R2
++	ADD   $16, RSP
++	MOVWU (R0), R0               // errno is a C int: load 32 bits, zero-extended
++noerrno:
++	MOVD  R0, syscallArgs_a3(R2) // save errno
++#else
+ 	MOVD $0, syscallArgs_a3(R2) // no errno here: clear the input argument
+ #endif
++#endif
+ 	RET

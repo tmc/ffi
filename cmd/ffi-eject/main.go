@@ -41,6 +41,18 @@
 // purego bump either reproduces the change or stops and asks for a human. -verify
 // must be given the same -patch directory, since it regenerates the plan to compare.
 //
+// -with-errno is the one such change tmc/ffi ships and tests itself. Stock purego
+// stores 0 in the trampoline's errno slot on linux, so Call's r3 is 0 there; with
+// the flag, the vendored trampoline on linux/amd64 and linux/arm64 calls
+// __errno_location right after the C call, on the same thread, and returns the
+// 32-bit errno as r3, as darwin already does. The cost is that one extra libc
+// call per foreign call; nothing allocates. The change is carried as patches
+// against sys_amd64.s and sys_arm64.s, applied like -patch's and before them, so
+// a -patch for the same file composes with it unless their hunks overlap, and a
+// purego bump that moves the code stops the eject. Every other GOOS assembles as
+// upstream. Linkname mode reaches stock purego's trampoline and cannot patch it,
+// so the flag is refused there.
+//
 // -target narrows an inline eject to a comma-separated list of GOOS/GOARCH pairs,
 // so a consumer shipping only darwin/arm64 does not carry an amd64 trampoline, its
 // ABI header, three dlfcn files, and the Windows halves — all of it code they would
@@ -92,7 +104,7 @@
 //
 //	ffi-eject -src <tmc/ffi dir> -o ./internal/ffi [-pkg ffi] [-mode linkname]
 //	          [-prefix mlxffi_] [-with-wrappers -callgen-config m.json]
-//	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches]
+//	          [-target darwin/arm64,linux/amd64] [-patch ./purego-patches] [-with-errno]
 //	          [-with-loader] [-with-register] [-with-fakecgo]
 //	          [-with-callbacks [-max-callbacks 2000]]
 //	          [-with-conformance-tests=false]
@@ -120,6 +132,9 @@ func main() {
 	flag.StringVar(&opt.prefix, "prefix", "", "fork-unique symbol prefix (inline mode) so the ejected code coexists with purego")
 	flag.StringVar(&opt.targets, "target", "", "comma-separated GOOS/GOARCH pairs to emit for, e.g. darwin/arm64,linux/amd64 (inline mode; default: every supported platform)")
 	flag.StringVar(&opt.patchDir, "patch", "", "directory of <upstream-name>.patch files to apply to purego's vendored assembly (inline mode)")
+	flag.BoolVar(&opt.withErrno, "with-errno", false,
+		"patch the vendored trampoline to return errno as Call's r3 on linux/amd64 and linux/arm64, "+
+			"where stock purego returns 0 (inline mode)")
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod and version gate (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
@@ -163,6 +178,7 @@ type options struct {
 	mode            string
 	prefix          string
 	patchDir        string
+	withErrno       bool
 	targets         string
 	puregoVersion   string
 	withWrappers    bool
@@ -226,6 +242,13 @@ var flagRules = []flagRule{{
 	why:     "-patch only applies to -mode=inline",
 	bad:     func(o options) bool { return o.patchDir != "" && o.mode != "inline" },
 	example: options{mode: "linkname", patchDir: "./p"},
+}, {
+	// -with-errno is a patch to the vendored trampoline; linkname mode calls
+	// stock purego's, which returns 0 in the errno slot on linux.
+	flags:   []string{"-with-errno", "-mode"},
+	why:     "-with-errno only applies to -mode=inline; linkname mode calls stock purego's trampoline, which it cannot patch",
+	bad:     func(o options) bool { return o.withErrno && o.mode != "inline" },
+	example: options{mode: "linkname", withErrno: true},
 }, {
 	// Linkname mode keeps stock purego as a dependency and gets fakecgo from it;
 	// a second copy would be a duplicate definition of _cgo_init.

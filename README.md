@@ -239,6 +239,14 @@ repository root does not work** — the root module does not contain that packag
   symbol `crosscall2`. Do not combine `-with-fakecgo` with stock purego in one
   binary: both provide the runtime bootstrap.
 
+  `-with-errno` is inline-only too. It patches the vendored trampoline so `Call`
+  returns errno in `r3` on linux/amd64 and linux/arm64, where stock purego returns
+  0. The trampoline calls `__errno_location` through an address resolved with
+  `dlsym` at init rather than a direct call, which the external linker rejects
+  for a dynamic import; the cost is one indirect call per `Call` on linux. It is
+  applied before any `-patch` for the same file, so a user patch must not
+  touch the lines it rewrites.
+
 ### What gets ejected
 
 The default set is the call bridge only: the funnel, the dispatch seam, the
@@ -481,6 +489,14 @@ the upper half of the slot is unrelated thread-local memory that varies from cal
 to call; without the narrowing a caller testing `r3 != 0` sees a nonzero value
 after a call that succeeded. errno is a C `int`, so nothing is lost.
 `ffitest/errno_darwin_test.go` compares the whole `uintptr`.
+
+On linux/amd64 and linux/arm64 the pinned purego does not capture errno, and `r3`
+is 0. An inline eject made with `ffi-eject -with-errno` patches the vendored
+trampoline to call `__errno_location` and return errno, 32 bits zero-extended,
+in the same `r3`; the API does not change. freebsd and netbsd return 0. On every
+platform errno means something only when the call's result signals failure.
+`ffitest/errno_test.go` checks the slot on each Unix target: errno on darwin and
+in `-with-errno` ejects, 0 elsewhere.
 
 Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
 excluded: their `float32` argument encoding differs (big-endian high-half on

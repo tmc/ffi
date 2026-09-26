@@ -1,0 +1,47 @@
+//go:build (amd64 || arm64) && (darwin || freebsd || linux || netbsd)
+
+package ffitest
+
+import (
+	"runtime"
+	"syscall"
+	"testing"
+
+	"github.com/tmc/ffi"
+)
+
+// srcSetErrno sets errno to a known value and reports failure the way a libc
+// wrapper does, so the errno slot has a value the test can name exactly.
+const srcSetErrno = `
+#include <errno.h>
+#include <stdint.h>
+int64_t set_errno(int64_t v){
+    errno = (int)v;
+    return -1;
+}`
+
+// TestCall_Errno checks what r3 reports after a C function sets errno: the value
+// on darwin, and on linux when linuxErrno says this copy of the bridge captures
+// it; 0 everywhere else. The zero case is asserted rather than skipped, so a
+// trampoline that starts or stops capturing errno fails here instead of changing
+// what r3 means in silence.
+func TestCall_Errno(t *testing.T) {
+	capture := runtime.GOOS == "darwin" || runtime.GOOS == "linux" && linuxErrno
+	fn := buildSym(t, srcSetErrno, "set_errno")
+	// EIO then 0, so a slot that kept the previous call's errno is caught too.
+	for _, errno := range []syscall.Errno{syscall.EIO, 0} {
+		var args [ffi.MaxArgs]uintptr
+		args[0] = uintptr(errno)
+		want := uintptr(0)
+		if capture {
+			want = uintptr(errno)
+		}
+		r1, _, r3 := ffi.Call(fn, 1, &args, 0)
+		if int64(r1) != -1 {
+			t.Fatalf("set_errno(%d) = %d, want -1", errno, int64(r1))
+		}
+		if r3 != want {
+			t.Errorf("set_errno(%d): r3 = %#x, want %#x (linuxErrno = %t)", errno, r3, want, linuxErrno)
+		}
+	}
+}

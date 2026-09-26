@@ -1,0 +1,22 @@
+--- a/sys_amd64.s
++++ b/sys_amd64.s
+@@ -128,8 +128,19 @@
+ 	MOVQ (AX), AX
+ 	MOVQ AX, syscallArgs_a3(DI) // save errno
+ #else
++#ifdef GOOS_linux
++	MOVQ  ·errnoLocation(SB), AX // libc's int *__errno_location(void), or 0 until init
++	TESTQ AX, AX
++	JZ    noerrno
++	CALL  AX
++	MOVQ  PTR_ADDRESS(SP), DI    // reload (DI clobbered by call)
++	MOVL  (AX), AX               // errno is a C int: load 32 bits, zero-extended
++noerrno:
++	MOVQ  AX, syscallArgs_a3(DI) // save errno
++#else
+ 	MOVQ $0, syscallArgs_a3(DI) // no errno here: clear the input argument
+ #endif
++#endif
+ 
+ 	XORL AX, AX          // no error (it's ignored anyway)
+ 	RET

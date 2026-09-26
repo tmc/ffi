@@ -8,16 +8,6 @@ import (
 	"github.com/tmc/ffi"
 )
 
-// srcSetErrno sets errno to a known value and reports failure the way a libc
-// wrapper does, so the errno slot has a value the test can name exactly.
-const srcSetErrno = `
-#include <errno.h>
-#include <stdint.h>
-int64_t set_errno(int64_t v){
-    errno = (int)v;
-    return -1;
-}`
-
 // TestCall_ErrnoIsNarrowed pins the darwin errno slot to 32 bits. purego's
 // trampoline reads errno with an 8-byte load through the int* that __error()
 // returns, so the upper half of the slot is unrelated thread-local memory and
