@@ -68,8 +68,18 @@ const intRegs = 8
 // the other positions are integer or pointer words. It returns the first two
 // integer result registers and the errno slot, and performs no heap allocation.
 //
-// For a C function that returns a floating-point value, use [CallFloat]. r3 holds
-// errno only on darwin; elsewhere it is unspecified — do not read it as errno.
+// For a C function that returns a floating-point value, use [CallFloat].
+//
+// r3 is the errno the call left behind, where the trampoline captures it:
+//
+//   - darwin: errno, narrowed to 32 bits (see below).
+//   - linux/amd64, linux/arm64: 0 in this module, whose pinned purego does not
+//     capture errno there; errno in a copy ejected with ffi-eject -with-errno.
+//   - freebsd, netbsd: 0.
+//   - windows/arm64: meaningless; neither errno nor GetLastError is captured.
+//
+// Like errno itself, r3 means something only when the result says the call
+// failed; a successful call may leave a stale nonzero value behind.
 //
 // On darwin r3 is narrowed to 32 bits here. The trampoline reads errno with an
 // 8-byte load through the int* that __error() returns, so the upper half of the
