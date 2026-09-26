@@ -41,17 +41,15 @@
 // purego bump either reproduces the change or stops and asks for a human. -verify
 // must be given the same -patch directory, since it regenerates the plan to compare.
 //
-// -with-errno is the one such change tmc/ffi ships and tests itself. Stock purego
-// stores 0 in the trampoline's errno slot on linux, so Call's r3 is 0 there; with
-// the flag, the vendored trampoline on linux/amd64 and linux/arm64 calls
-// __errno_location right after the C call, on the same thread, and returns the
-// 32-bit errno as r3, as darwin already does. The cost is that one extra libc
-// call per foreign call; nothing allocates. The change is carried as patches
-// against sys_amd64.s and sys_arm64.s, applied like -patch's and before them, so
-// a -patch for the same file composes with it unless their hunks overlap, and a
-// purego bump that moves the code stops the eject. Every other GOOS assembles as
-// upstream. Linkname mode reaches stock purego's trampoline and cannot patch it,
-// so the flag is refused there.
+// -with-errno adds CallErrno, which is Call returning the errno the C function
+// left behind. Stock purego's trampoline stores 0 in the errno slot on linux, so
+// Call's r3 is 0 there. On linux/amd64 and linux/arm64, CallErrno goes through a
+// second trampoline entry, emitted beside the vendored one, that runs it and then
+// calls __errno_location on the same thread. Call and CallFloat keep the stock
+// trampoline and pay nothing; only calls made through CallErrno pay for the extra
+// libc call. On darwin, where every call already reads errno, CallErrno returns
+// what Call returns as r3. Linkname mode calls stock purego's trampoline and has
+// nowhere to put the second entry, so the flag is refused there.
 //
 // -target narrows an inline eject to a comma-separated list of GOOS/GOARCH pairs,
 // so a consumer shipping only darwin/arm64 does not carry an amd64 trampoline, its
@@ -133,8 +131,8 @@ func main() {
 	flag.StringVar(&opt.targets, "target", "", "comma-separated GOOS/GOARCH pairs to emit for, e.g. darwin/arm64,linux/amd64 (inline mode; default: every supported platform)")
 	flag.StringVar(&opt.patchDir, "patch", "", "directory of <upstream-name>.patch files to apply to purego's vendored assembly (inline mode)")
 	flag.BoolVar(&opt.withErrno, "with-errno", false,
-		"patch the vendored trampoline to return errno as Call's r3 on linux/amd64 and linux/arm64, "+
-			"where stock purego returns 0 (inline mode)")
+		"add CallErrno, which returns errno on darwin and linux/amd64, linux/arm64 "+
+			"without adding cost to Call (inline mode)")
 	flag.StringVar(&opt.puregoVersion, "purego-version", "", "exact purego version to pin in the emitted go.mod and version gate (default: resolve from -mod)")
 	flag.BoolVar(&opt.withWrappers, "with-wrappers", false, "also emit typed call wrappers via ffi-callgen")
 	flag.StringVar(&opt.callgenConfig, "callgen-config", "", "ffi-callgen pattern config (with -with-wrappers)")
@@ -243,10 +241,10 @@ var flagRules = []flagRule{{
 	bad:     func(o options) bool { return o.patchDir != "" && o.mode != "inline" },
 	example: options{mode: "linkname", patchDir: "./p"},
 }, {
-	// -with-errno is a patch to the vendored trampoline; linkname mode calls
-	// stock purego's, which returns 0 in the errno slot on linux.
+	// -with-errno adds an entry beside the vendored trampoline; linkname mode
+	// calls stock purego's, which returns 0 in the errno slot on linux.
 	flags:   []string{"-with-errno", "-mode"},
-	why:     "-with-errno only applies to -mode=inline; linkname mode calls stock purego's trampoline, which it cannot patch",
+	why:     "-with-errno only applies to -mode=inline; linkname mode calls stock purego's trampoline, which it cannot extend",
 	bad:     func(o options) bool { return o.withErrno && o.mode != "inline" },
 	example: options{mode: "linkname", withErrno: true},
 }, {

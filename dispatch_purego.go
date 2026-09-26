@@ -51,16 +51,16 @@ var syscallXABI0 uintptr
 var syscallArgsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
 
 // dispatch is the single marshalling core. It fills a shadow struct with the integer
-// and floating-point register files, invokes purego's trampoline, and returns the
-// first two integer result registers, the errno slot, and the first floating-point
-// result register. route in call_funnel.go is the only caller, so the ABI-critical
+// and floating-point register files, invokes the trampoline tramp (syscallXABI0 in
+// this package), and returns the first two integer result registers, the errno
+// slot, and the first floating-point result register. route in call_funnel.go is the only caller, so the ABI-critical
 // struct literal lives in one place.
 //
 // The argument block must stay at a stable address until the trampoline has written
 // its results and dispatch has copied them. syscallArgsPool provides heap storage;
 // keeping the entry checked out across the result copy prevents a nested call from
 // reusing an in-flight block.
-func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
+func dispatch(tramp, fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r3, rf1 uintptr) {
 	s := syscallArgsPool.Get().(*syscallArgs)
 	*s = syscallArgs{
 		fn: fn,
@@ -76,7 +76,7 @@ func dispatch(fn uintptr, ints *[MaxArgs]uintptr, floats *[8]uintptr) (r1, r2, r
 		f5: floats[4], f6: floats[5], f7: floats[6], f8: floats[7],
 		arm64_r8: 0,
 	}
-	runtime_cgocall(syscallXABI0, unsafe.Pointer(s))
+	runtime_cgocall(tramp, unsafe.Pointer(s))
 	r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1
 	syscallArgsPool.Put(s)
 	return

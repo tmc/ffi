@@ -14,7 +14,7 @@ import "runtime"
 
 // route validates the call, splits n positional argument words from args into the
 // integer and floating-point register files by floatMask, then invokes the trampoline
-// via dispatch. Position i is a floating-point bit pattern when bit i of floatMask is
+// tramp via dispatch. Position i is a floating-point bit pattern when bit i of floatMask is
 // set. On these ABIs integer and float positions consume independent registers, so
 // each file is packed densely in position order. validateCall enforces the shared
 // contract (see call_windows_amd64.go for the matching windows/amd64 checks).
@@ -24,7 +24,7 @@ import "runtime"
 // packed at their natural size and alignment, so route writes each one at its byte
 // offset within those words and the trampoline copies the packed image unchanged.
 // widths gives each position's size; a zero widths leaves every slot a full word.
-func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32, widths uint64) (r1, r2, r3, rf1 uintptr) {
+func route(tramp, fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32, widths uint64) (r1, r2, r3, rf1 uintptr) {
 	validateCall(fn, n, args, floatMask, widths)
 	var ints [MaxArgs]uintptr
 	var floats [8]uintptr
@@ -50,7 +50,7 @@ func route(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32, widths u
 			ni++
 		}
 	}
-	return dispatch(fn, &ints, &floats)
+	return dispatch(tramp, fn, &ints, &floats)
 }
 
 // packStack reports whether stack arguments are packed at their natural size, as
@@ -73,8 +73,8 @@ const intRegs = 8
 // r3 is the errno the call left behind, where the trampoline captures it:
 //
 //   - darwin: errno, narrowed to 32 bits (see below).
-//   - linux/amd64, linux/arm64: 0 in this module, whose pinned purego does not
-//     capture errno there; errno in a copy ejected with ffi-eject -with-errno.
+//   - linux/amd64, linux/arm64: 0. A copy ejected with ffi-eject -with-errno
+//     adds CallErrno, which returns errno there for the calls that ask for it.
 //   - freebsd, netbsd: 0.
 //   - windows/arm64: meaningless; neither errno nor GetLastError is captured.
 //
@@ -140,7 +140,7 @@ func Call(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1, r2, 
 // widths must not mark a position beyond n; CallWidths panics otherwise, and
 // under every other condition [Call] panics.
 func CallWidths(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32, widths uint64) (r1, r2, r3 uintptr) {
-	r1, r2, r3, _ = route(fn, n, args, floatMask, widths)
+	r1, r2, r3, _ = route(syscallXABI0, fn, n, args, floatMask, widths)
 	if isDarwin {
 		r3 = uintptr(uint32(r3))
 	}
@@ -164,6 +164,6 @@ func CallFloat(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32) (r1,
 // CallFloatWidths is like [CallFloat] but takes argument widths as [CallWidths]
 // does.
 func CallFloatWidths(fn uintptr, n int, args *[MaxArgs]uintptr, floatMask uint32, widths uint64) (r1, rf1 uintptr) {
-	r1, _, _, rf1 = route(fn, n, args, floatMask, widths)
+	r1, _, _, rf1 = route(syscallXABI0, fn, n, args, floatMask, widths)
 	return
 }

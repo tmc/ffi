@@ -239,13 +239,14 @@ repository root does not work** — the root module does not contain that packag
   symbol `crosscall2`. Do not combine `-with-fakecgo` with stock purego in one
   binary: both provide the runtime bootstrap.
 
-  `-with-errno` is inline-only too. It patches the vendored trampoline so `Call`
-  returns errno in `r3` on linux/amd64 and linux/arm64, where stock purego returns
-  0. The trampoline calls `__errno_location` through an address resolved with
-  `dlsym` at init rather than a direct call, which the external linker rejects
-  for a dynamic import; the cost is one indirect call per `Call` on linux. It is
-  applied before any `-patch` for the same file, so a user patch must not
-  touch the lines it rewrites.
+  `-with-errno` is inline-only too. It adds `CallErrno(fn, n, args, floatMask)
+  (r1, r2 uintptr, errno int32)` for C functions that report failure through
+  errno. On linux/amd64 and linux/arm64 it runs a second trampoline entry that
+  calls the stock one and then `__errno_location`, on the same thread; that
+  address is resolved with `dlsym` at init, because the external linker rejects
+  a direct call to a dynamic import. `Call` and `CallFloat` keep the stock
+  trampoline and pay nothing. On darwin `CallErrno` returns what `Call` returns
+  as `r3`.
 
 ### What gets ejected
 
@@ -488,15 +489,15 @@ reads errno with an 8-byte load through the `int*` that `__error()` returns, so
 the upper half of the slot is unrelated thread-local memory that varies from call
 to call; without the narrowing a caller testing `r3 != 0` sees a nonzero value
 after a call that succeeded. errno is a C `int`, so nothing is lost.
-`ffitest/errno_darwin_test.go` compares the whole `uintptr`.
+`ffitest/errno_test.go` compares the whole `uintptr`.
 
 On linux/amd64 and linux/arm64 the pinned purego does not capture errno, and `r3`
-is 0. An inline eject made with `ffi-eject -with-errno` patches the vendored
-trampoline to call `__errno_location` and return errno, 32 bits zero-extended,
-in the same `r3`; the API does not change. freebsd and netbsd return 0. On every
-platform errno means something only when the call's result signals failure.
-`ffitest/errno_test.go` checks the slot on each Unix target: errno on darwin and
-in `-with-errno` ejects, 0 elsewhere.
+is 0. An inline eject made with `ffi-eject -with-errno` adds `CallErrno`, which
+returns errno, read as a 32-bit C `int`, for just the calls that use it; plain
+`Call` is unchanged. freebsd and netbsd return 0. On every platform errno means
+something only when the call's result signals failure. `ffitest/errno_test.go`
+checks `r3` on each Unix target (errno on darwin, 0 elsewhere), and a
+`-with-errno` eject adds a conformance test for `CallErrno`.
 
 Not supported: 386, arm, ppc64le. loong64, riscv64, and s390x are deliberately
 excluded: their `float32` argument encoding differs (big-endian high-half on

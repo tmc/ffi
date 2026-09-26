@@ -21,12 +21,13 @@ int64_t set_errno(int64_t v){
 }`
 
 // TestCall_Errno checks what r3 reports after a C function sets errno: the value
-// on darwin, and on linux when linuxErrno says this copy of the bridge captures
-// it; 0 everywhere else. The zero case is asserted rather than skipped, so a
-// trampoline that starts or stops capturing errno fails here instead of changing
-// what r3 means in silence.
+// on darwin, 0 everywhere else. The zero case is asserted rather than skipped, so
+// a trampoline that starts or stops capturing errno fails here instead of changing
+// what r3 means in silence. In an ffi-eject -with-errno copy it also shows that
+// plain Call still runs the stock trampoline on linux, which never reads errno;
+// only CallErrno does.
 func TestCall_Errno(t *testing.T) {
-	capture := runtime.GOOS == "darwin" || runtime.GOOS == "linux" && linuxErrno
+	capture := runtime.GOOS == "darwin"
 	fn := buildSym(t, srcSetErrno, "set_errno")
 	// EIO then 0, so a slot that kept the previous call's errno is caught too.
 	for _, errno := range []syscall.Errno{syscall.EIO, 0} {
@@ -41,7 +42,7 @@ func TestCall_Errno(t *testing.T) {
 			t.Fatalf("set_errno(%d) = %d, want -1", errno, int64(r1))
 		}
 		if r3 != want {
-			t.Errorf("set_errno(%d): r3 = %#x, want %#x (linuxErrno = %t)", errno, r3, want, linuxErrno)
+			t.Errorf("set_errno(%d): r3 = %#x, want %#x", errno, r3, want)
 		}
 	}
 }

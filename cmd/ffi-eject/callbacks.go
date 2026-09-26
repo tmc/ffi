@@ -99,7 +99,7 @@ func planCallbacks(o options, puregoSrc, puregoVersion string, patches *patchSet
 		note := "purego callbackasm1, prefixed for inline ffi-eject output."
 		origin := "copy:" + filepath.Join(puregoSrc, upstream)
 		if patched {
-			note += " " + patches.note(upstream)
+			note += " " + patchNote(upstream)
 		}
 		out = append(out, plannedFile{
 			name:    "vendor_" + upstream,

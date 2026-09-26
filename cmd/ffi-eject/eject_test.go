@@ -295,7 +295,7 @@ func TestEjectedDispatchReentrancySafe(t *testing.T) {
 				t.Errorf("%s ejected %s: missing syscallArgsPool", tc.mode, tc.file)
 			}
 			get := strings.Index(src, "s := syscallArgsPool.Get()")
-			call := strings.Index(src, "runtime_cgocall(syscallXABI0, unsafe.Pointer(s))")
+			call := strings.Index(src, "runtime_cgocall(tramp, unsafe.Pointer(s))")
 			copyResult := strings.Index(src, "r1, r2, r3, rf1 = s.a1, s.a2, s.a3, s.f1")
 			put := strings.Index(src, "syscallArgsPool.Put(s)")
 			if !(0 <= get && get < call && call < copyResult && copyResult < put) {
