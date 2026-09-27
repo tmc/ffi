@@ -513,22 +513,27 @@ func gitDirty(dir string) bool {
 	return len(bytes.TrimSpace(out)) > 0
 }
 
-// relToMod rewrites an absolute path into one relative to the consumer module root,
-// so the regenerate line in the banner is a command any checkout can run from its
-// own module root rather than a transcript of one machine's filesystem. A path
-// outside the module, or an unresolvable one, is left alone: a wrong relative path
-// is worse than an honest absolute one.
+// relToMod rewrites a path into one relative to the consumer module root, so the
+// regenerate line in the banner is a command any checkout can run from its own
+// module root rather than a transcript of one machine's filesystem or of the
+// directory ffi-eject happened to run in. A path outside the module becomes
+// absolute, and an unresolvable one is left alone: a wrong relative path is worse
+// than an honest absolute one.
 func relToMod(o options, path string) string {
-	if o.mod == "" || !filepath.IsAbs(path) {
+	if o.mod == "" {
 		return path
 	}
 	root, err := filepath.Abs(o.mod)
 	if err != nil {
 		return path
 	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	abs, err := filepath.Abs(path)
+	if err != nil {
 		return path
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return abs
 	}
 	return rel
 }

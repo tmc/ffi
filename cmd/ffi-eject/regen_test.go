@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -97,4 +99,35 @@ var regenPrereq = map[string]func(*options){
 	// flag that emits it, so the baseline it is compared against is a
 	// default-sized -with-callbacks eject rather than one with no callbacks.
 	"maxCallbacks": func(o *options) { o.withCallbacks = true; o.maxCallbacks = defaultMaxCallbacks },
+}
+
+func TestRelToMod(t *testing.T) {
+	mod := t.TempDir()
+	t.Chdir(mod)
+	outside := filepath.Join(filepath.Dir(mod), "elsewhere")
+	tests := []struct {
+		name, path, want string
+	}{
+		{"relative inside", "internal/ffi", "internal/ffi"},
+		{"absolute inside", filepath.Join(mod, "internal", "ffi"), "internal/ffi"},
+		{"relative outside", "../elsewhere", outside},
+		{"absolute outside", outside, outside},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := relToMod(options{mod: mod}, tt.path); got != tt.want {
+				t.Errorf("relToMod(%q) = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+	// A subdirectory of the module as the working directory, as when ffi-eject
+	// runs from somewhere other than the module root.
+	sub := filepath.Join(mod, "cmd")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	if got, want := relToMod(options{mod: mod}, "../internal/ffi"), "internal/ffi"; got != want {
+		t.Errorf("from a subdirectory: relToMod(../internal/ffi) = %q, want %q", got, want)
+	}
 }
