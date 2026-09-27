@@ -582,11 +582,14 @@ func goListModuleVersion(modDir, module string) (string, error) {
 	return goListModuleField(modDir, module, "{{.Version}}")
 }
 
-// goListMainModuleField queries a field of the main module in modDir, rather than
-// of a named dependency.
+// goListMainModuleField queries a field of the module whose go.mod encloses
+// modDir, rather than of a named dependency. It sets GOWORK=off: in workspace
+// mode go list -m reports every module in the workspace, one per line, and the
+// question here is about one of them.
 func goListMainModuleField(modDir, format string) (string, error) {
 	cmd := exec.Command("go", "list", "-m", "-f", format)
 	cmd.Dir = modDir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("go list -m: %w\n%s", err, bytes.TrimSpace(out))

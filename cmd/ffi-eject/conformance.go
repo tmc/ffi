@@ -277,7 +277,7 @@ func ejectedImportPath(o options) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rel, err := filepath.Rel(modDir, absOut)
+	rel, err := filepath.Rel(realPath(modDir), realPath(absOut))
 	if err != nil {
 		return "", err
 	}
@@ -285,4 +285,21 @@ func ejectedImportPath(o options) (string, error) {
 		return "", fmt.Errorf("output dir %s is outside module %s (%s)", absOut, modPath, modDir)
 	}
 	return path.Join(modPath, filepath.ToSlash(rel)), nil
+}
+
+// realPath returns abs with symlinks resolved, so two spellings of one directory
+// compare equal: go list reports module directories resolved, while -o keeps
+// whatever spelling the user typed. The output directory may not exist yet, so
+// the deepest ancestor that does is resolved and the rest rejoined.
+func realPath(abs string) string {
+	var rest []string
+	for dir := abs; ; dir = filepath.Dir(dir) {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(append([]string{r}, rest...)...)
+		}
+		if filepath.Dir(dir) == dir {
+			return abs
+		}
+		rest = append([]string{filepath.Base(dir)}, rest...)
+	}
 }
