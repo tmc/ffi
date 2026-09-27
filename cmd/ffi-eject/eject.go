@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +89,9 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	if err := formatPlan(plan); err != nil {
+		return err
+	}
 
 	if o.dryRun {
 		printPlan(o, plan)
@@ -97,6 +101,23 @@ func run(o options) error {
 		return verifyPlan(o, plan)
 	}
 	return writePlan(o, plan)
+}
+
+// formatPlan gofmts every Go file in the plan. The emitted files come from
+// templates as well as copies, and consumers cannot reformat them without
+// breaking -verify, so the output has to be gofmt-clean as written.
+func formatPlan(plan []plannedFile) error {
+	for i, f := range plan {
+		if !strings.HasSuffix(f.name, ".go") || f.content == "" {
+			continue
+		}
+		src, err := format.Source([]byte(f.content))
+		if err != nil {
+			return fmt.Errorf("format %s: %w", f.name, err)
+		}
+		plan[i].content = string(src)
+	}
+	return nil
 }
 
 // planLinkname builds the file plan for the default linkname mode: copy the
