@@ -461,6 +461,11 @@ test binary and run it under Rosetta directly:
     GOARCH=amd64 go test -c -o "$TMPDIR/ffitest.test" ./ffitest
     (cd ffitest && "$TMPDIR/ffitest.test")
 
+For linux/arm64 from an arm64 Mac, `scripts/go_linux_arm64_exec` runs the test
+binary in a container (needs docker, e.g. `colima start`):
+
+    PATH=$PWD/scripts:$PATH GOOS=linux GOARCH=arm64 go test ./...
+
 The tests are split by what they need to see. `ffitest` is the black-box
 conformance suite: it uses only the exported API, which is what lets `ffi-eject`
 retarget it at an ejected copy. What stays in `package ffi` is what genuinely

@@ -1,0 +1,47 @@
+#!/bin/sh
+# go_linux_arm64_exec runs a linux/arm64 test binary in a container so that
+# GOOS=linux GOARCH=arm64 go test works from a darwin/arm64 host.
+# go test invokes it as: go_linux_arm64_exec binary [args...].
+# Put it on PATH (PATH=$PWD/scripts:$PATH) and run colima start first.
+#
+# colima shares only $HOME with its VM, and not through symlinks, so neither
+# go's build directory nor a repository reached via a symlinked path is
+# visible to docker. The binary and a copy of the repository are staged
+# under ~/tmp and bind-mounted at their host paths, so os.Args[0] and the
+# working directory look the same inside the container. Writes to the
+# repository copy are discarded.
+
+if ! docker info >/dev/null 2>&1; then
+	echo "go_linux_arm64_exec: docker is unreachable; run 'colima start'" >&2
+	exit 1
+fi
+
+image=ffi-go-test-linux-arm64
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+	# Some tests compile C fixtures, so the image needs a C compiler.
+	# go test runs packages in parallel; tolerate losing the build race.
+	docker build -q --platform linux/arm64 -t "$image" - >&2 <<'DOCKERFILE'
+FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
+	docker image inspect "$image" >/dev/null 2>&1 || exit 1
+fi
+
+bin=$1
+shift
+bindir=$(dirname "$bin")
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+
+mkdir -p "$HOME/tmp"
+tmp=$(mktemp -d "$HOME/tmp/go_linux_arm64_exec.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+mkdir "$tmp/bin" "$tmp/repo" || exit 1
+cp "$bin" "$tmp/bin/" || exit 1
+rsync -a --exclude=/.git "$top/" "$tmp/repo/" || exit 1
+
+docker run --rm --platform linux/arm64 \
+	-v "$tmp/repo:$top" -v "$tmp/bin:$bindir:ro" \
+	-w "$PWD" \
+	"$image" "$bin" "$@"
