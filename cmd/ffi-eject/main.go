@@ -19,7 +19,7 @@
 //
 //   - inline: additionally eject purego's syscallX trampoline asm + dlfcn loader
 //     with symbol prefixing, so the consumer has NO purego dependency at all.
-//     Requires -prefix. With -with-register, emits the local ARM64 RegisterFunc
+//     Requires -prefix. With -with-register, emits the local RegisterFunc
 //     marshaler instead of the stock reflection tier. Darwin-proven; the
 //     Linux ARM64 loader is also tested; FreeBSD and NetBSD have build coverage
 //     only. Higher maintenance than linkname.
@@ -140,7 +140,7 @@ func main() {
 		"emit the tmc/ffi conformance suite into the ejected package, so the copy is "+
 			"checked behaviorally rather than only by comparing bytes with upstream")
 	flag.BoolVar(&opt.withLoader, "with-loader", false, "also eject the Open/Sym/Close loader (linkname mode; inline mode always emits its own)")
-	flag.BoolVar(&opt.withRegister, "with-register", false, "eject registration: stock Register in linkname mode; local ARM64 RegisterFunc in inline mode")
+	flag.BoolVar(&opt.withRegister, "with-register", false, "eject registration: stock Register in linkname mode; local RegisterFunc in inline mode")
 	flag.BoolVar(&opt.withFakecgo, "with-fakecgo", false,
 		"also vendor purego's internal/fakecgo into <o>/internal/fakecgo, so inline mode builds under CGO_ENABLED=0 (inline mode; the binary must then contain no other fakecgo)")
 	flag.BoolVar(&opt.withCallbacks, "with-callbacks", false,

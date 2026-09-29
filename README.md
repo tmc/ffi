@@ -210,7 +210,7 @@ repository root does not work** — the root module does not contain that packag
 - **`inline`** — additionally vendors purego's `syscallX` trampoline and dlfcn loader
   with symbol prefixing, so the consumer has **no** purego dependency. Requires
   `-prefix` (so the vendored globals cannot collide with a real purego in the same
-  binary). `-with-register` adds the local ARM64 registrar. Loader coexistence
+  binary). `-with-register` adds the local registrar. Loader coexistence
   is tested on Darwin and Linux ARM64; FreeBSD and NetBSD have build coverage
   only. Higher maintenance than `linkname`.
 
