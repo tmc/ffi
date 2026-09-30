@@ -8,8 +8,9 @@
 # go's build directory nor a repository reached via a symlinked path is
 # visible to docker. The binary and a copy of the repository are staged
 # under ~/tmp and bind-mounted at their host paths, so os.Args[0] and the
-# working directory look the same inside the container. Writes to the
-# repository copy are discarded.
+# working directory look the same inside the container. The repository is
+# mounted at its physical path, which git reports, so the working directory
+# is the physical one too. Writes to the repository copy are discarded.
 
 if ! docker info >/dev/null 2>&1; then
 	echo "go_linux_arm64_exec: docker is unreachable; run 'colima start'" >&2
@@ -30,7 +31,7 @@ fi
 bin=$1
 shift
 bindir=$(dirname "$bin")
-top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
 
 mkdir -p "$HOME/tmp"
 tmp=$(mktemp -d "$HOME/tmp/go_linux_arm64_exec.XXXXXX") || exit 1
@@ -43,5 +44,5 @@ rsync -a --exclude=/.git "$top/" "$tmp/repo/" || exit 1
 
 docker run --rm --platform linux/arm64 \
 	-v "$tmp/repo:$top" -v "$tmp/bin:$bindir:ro" \
-	-w "$PWD" \
+	-w "$(pwd -P)" \
 	"$image" "$bin" "$@"
