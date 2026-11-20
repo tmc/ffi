@@ -32,11 +32,11 @@ func TestCheckPurego(t *testing.T) {
 		ok   bool
 		want string // substring of the error, or "" for none
 	}{
-		{"exact match", deps(&debug.Module{Path: purego, Version: "v0.11.1"}), true, ""},
+		{"exact match", deps(&debug.Module{Path: purego, Version: "v0.11.3"}), true, ""},
 		{"mismatch", deps(&debug.Module{Path: purego, Version: "v0.12.0"}), true, "linked github.com/ebitengine/purego v0.12.0"},
 		{"replace with verified version", deps(&debug.Module{Path: purego, Version: "v0.12.0",
-			Replace: &debug.Module{Path: "example.com/fork", Version: "v0.11.1"}}), true, ""},
-		{"replace with unverified version", deps(&debug.Module{Path: purego, Version: "v0.11.1",
+			Replace: &debug.Module{Path: "example.com/fork", Version: "v0.11.3"}}), true, ""},
+		{"replace with unverified version", deps(&debug.Module{Path: purego, Version: "v0.11.3",
 			Replace: &debug.Module{Path: "example.com/fork", Version: "v0.11.2-fork"}}), true, "linked github.com/ebitengine/purego v0.11.2-fork"},
 		{"replace to local path", deps(&debug.Module{Path: purego, Version: "v0.12.0",
 			Replace: &debug.Module{Path: "../purego"}}), true, ""},
@@ -55,7 +55,7 @@ func TestCheckPurego(t *testing.T) {
 			if err == nil {
 				t.Fatalf("checkPurego = nil, want error containing %q", tt.want)
 			}
-			for _, s := range []string{tt.want, "verified only against v0.11.1", "ffi-eject -o internal/gate -pkg gate"} {
+			for _, s := range []string{tt.want, "verified only against v0.11.3", "ffi-eject -o internal/gate -pkg gate"} {
 				if !strings.Contains(err.Error(), s) {
 					t.Errorf("error %q does not contain %q", err, s)
 				}
@@ -69,7 +69,7 @@ func TestPuregoGateCheck(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/gate\n\ngo 1.23\n")
 	writeFile(t, filepath.Join(dir, "purego_version_gate.go"),
-		emitPuregoGate("gate", []string{"v0.11.1"}, "ffi-eject -o internal/gate -pkg gate"))
+		emitPuregoGate("gate", []string{"v0.11.3"}, "ffi-eject -o internal/gate -pkg gate"))
 	writeFile(t, filepath.Join(dir, "gate_test.go"), gateTest)
 
 	// The package is built for the host, and the gate is tagged to the
@@ -100,7 +100,7 @@ func TestPuregoGatePlanned(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			o := options{
 				src: repo, mod: repo, pkg: "ffi", mode: tc.mode, prefix: tc.prefix,
-				puregoVersion: "v0.11.1", out: filepath.Join(t.TempDir(), "internal", "ffi"),
+				puregoVersion: "v0.11.3", out: filepath.Join(t.TempDir(), "internal", "ffi"),
 			}
 			var plan []plannedFile
 			var err error
@@ -126,7 +126,7 @@ func TestPuregoGatePlanned(t *testing.T) {
 			}
 			for _, want := range []string{
 				"package ffi",
-				`var puregoVerified = []string{"v0.11.1"}`,
+				`var puregoVerified = []string{"v0.11.3"}`,
 				`const puregoRegenerate = "ffi-eject -o `,
 				"func init()",
 			} {
@@ -150,7 +150,7 @@ func TestPuregoGateRejectsDownstreamVersion(t *testing.T) {
 		t.Skip("gate is not built on windows/amd64")
 	}
 	repo := repoRoot(t)
-	const verified, other = "v0.11.1", "v0.11.0"
+	const verified, other = "v0.11.3", "v0.11.0"
 
 	dir := t.TempDir()
 	if err := run(options{
