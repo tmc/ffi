@@ -15,6 +15,10 @@ package ffi
 
 import "syscall"
 
+// cgoReady reports whether foreign calls are available on this target.
+// windows/amd64 uses syscall.SyscallN directly without runtime.cgocall.
+func cgoReady() bool { return true }
+
 // Call calls the C function fn with n positional argument words from args[:n]. Bit
 // i of floatMask marks position i as a floating-point bit pattern (a float64 in
 // the full word, a float32 in its low 32 bits — see [math.Float32bits]).

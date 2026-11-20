@@ -46,6 +46,9 @@ func RegisterFunc(fptr any, fn uintptr) error {
 	if fn == 0 {
 		return fmt.Errorf("ffi: function address is zero")
 	}
+	if !cgoReady() {
+		return ErrCgoDisabled
+	}
 	typ := dst.Elem().Type()
 	if typ.IsVariadic() || typ.NumOut() > 1 {
 		return fmt.Errorf("ffi: unsupported function signature")

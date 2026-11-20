@@ -72,6 +72,13 @@
 
 package ffi
 
+import "errors"
+
+// ErrCgoDisabled is returned by inline-mode entry points ([Open], [Sym],
+// [Close], [RegisterFunc]) when built under CGO_ENABLED=0 without a
+// fakecgo bootstrap.
+var ErrCgoDisabled = errors.New("ffi: inline ffi-eject mode requires CGO_ENABLED=1 (or purego fakecgo) for foreign calls")
+
 // MaxArgs is the maximum number of positional arguments [Call] accepts.
 const MaxArgs = 32
 

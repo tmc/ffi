@@ -50,6 +50,10 @@ var syscallXABI0 uintptr
 // understood; keep downstream integration tests as behavioral gates.
 var syscallArgsPool = sync.Pool{New: func() any { return new(syscallArgs) }}
 
+// cgoReady reports whether runtime.cgocall has a cgo or fakecgo bootstrap.
+// Stock purego provides fakecgo under CGO_ENABLED=0, so this is always true.
+func cgoReady() bool { return true }
+
 // dispatch is the single marshalling core. It fills a shadow struct with the integer
 // and floating-point register files, invokes the trampoline tramp (syscallXABI0 in
 // this package), and returns the first two integer result registers, the errno

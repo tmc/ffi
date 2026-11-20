@@ -348,34 +348,34 @@ func TestEjectedFakecgoAssert(t *testing.T) {
 // that panics at init, since inline mode does not vendor fakecgo and cannot run under
 // CGO_ENABLED=0.
 func TestEjectedInlineCgoZeroStub(t *testing.T) {
-	repo := repoRoot(t)
-	dir := t.TempDir()
-	out := filepath.Join(dir, "ffi")
-	if err := run(options{
-		src:           repo,
-		mod:           repo,
-		out:           out,
-		pkg:           "ffi",
-		mode:          "inline",
-		prefix:        "ejt_",
-		puregoVersion: "v0.11.3",
-	}); err != nil {
+	dir := newPatchModule(t)
+	o := patchOptions(t, dir, "")
+	o.prefix = "ejt_"
+	o.withErrno = true
+	o.withRegister = true
+	o.withConformance = true
+	if err := run(o); err != nil {
 		t.Fatal(err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(out, "vendor_cgo0_stub.go"))
+	data, err := os.ReadFile(filepath.Join(o.out, "vendor_cgo0_stub.go"))
 	if err != nil {
 		t.Fatalf("inline mode did not emit vendor_cgo0_stub.go: %v", err)
 	}
 	src := string(data)
-	if !hasBuildLine(src, "//go:build !cgo") {
+	if !strings.Contains(src, "//go:build !cgo") {
 		t.Errorf("vendor_cgo0_stub.go missing //go:build !cgo tag:\n%s", src)
 	}
-	if !strings.Contains(src, "func init()") || !strings.Contains(src, "panic(") {
-		t.Error("vendor_cgo0_stub.go does not panic at init under cgo=0")
+	if strings.Contains(src, "func init()") || strings.Contains(src, "panic(") {
+		t.Errorf("vendor_cgo0_stub.go must not panic at init under cgo=0:\n%s", src)
 	}
-	if !strings.Contains(src, "linkname mode") {
-		t.Error("vendor_cgo0_stub.go panic does not point to linkname mode as the cgo=0 path")
+	cmd := exec.Command("go", "test", "-v", "-count=1", "./internal/ffi")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if testOut, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("CGO_ENABLED=0 go test ./internal/ffi failed: %v\n%s", err, testOut)
+	} else if !strings.Contains(string(testOut), "--- PASS: TestCgo0EntryPointsReturnError") {
+		t.Fatalf("CGO_ENABLED=0 test did not pass TestCgo0EntryPointsReturnError:\n%s", testOut)
 	}
 }
 
