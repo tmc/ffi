@@ -566,3 +566,20 @@ both the behavioral check and the drift check to fail.
 The argument allocation follows [AAPCS64 rules B.5 and C.12](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
 within the supported register-only subset. Darwin and Linux runtime receipts
 must be recorded separately; a Darwin pass does not qualify DGX or NCCL calls.
+
+
+## Releasing ffi-eject
+
+Once the root module's `v0.1.0` tag is available to Go, run these commands
+from `cmd/ffi-eject`:
+
+```sh
+export GOWORK=off
+go mod edit -dropreplace=github.com/tmc/ffi
+go get github.com/tmc/ffi@v0.1.0
+go mod tidy
+go test ./...
+go vet ./...
+```
+
+Commit the module update, then tag that commit `cmd/ffi-eject/v0.1.0`.
