@@ -35,5 +35,9 @@ func openLibrary(path string, cfg loadConfig) (uintptr, error) {
 		mode |= rtldNodelete
 	}
 	mode |= cfg.raw
-	return purego.Dlopen(path, mode)
+	h, err := purego.Dlopen(path, mode)
+	if err != nil {
+		return 0, checkNoexec(path, err)
+	}
+	return h, nil
 }

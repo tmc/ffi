@@ -12,7 +12,11 @@ import "github.com/ebitengine/purego"
 // cross-platform loader: on Unix it uses purego's dlopen with RTLD_NOW|RTLD_GLOBAL;
 // on Windows it uses LoadLibrary. Balance each Open with a [Close].
 func Open(path string) (uintptr, error) {
-	return purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return 0, checkNoexec(path, err)
+	}
+	return h, nil
 }
 
 // Sym returns the address of the symbol name in the library handle, suitable as

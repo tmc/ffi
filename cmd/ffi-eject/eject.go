@@ -46,6 +46,9 @@ var loaderFiles = []string{
 	"loader_nodelete_linux.go",
 	"loader_nodelete_freebsd.go",
 	"loader_nodelete_netbsd.go",
+	"loader_noexec.go",
+	"loader_noexec_linux.go",
+	"loader_noexec_other.go",
 }
 
 // inlineBridgeFiles are the common bridge files for inline mode. The purego seam
