@@ -95,6 +95,23 @@ type Skipped struct {
 	Err  error
 }
 
+// A CandidateError records a failed candidate attempt in [Load].
+// Path is the candidate as passed by the caller; Resolved is the path after
+// symlink resolution, or Path if symlink resolution did not apply.
+type CandidateError struct {
+	Path     string
+	Resolved string
+	Err      error
+}
+
+func (e *CandidateError) Error() string {
+	return fmt.Sprintf("%s: %v", e.Path, e.Err)
+}
+
+func (e *CandidateError) Unwrap() error {
+	return e.Err
+}
+
 // registry holds every library opened by Load, so that two candidates naming the
 // same file — a symlink, a second prefix, a linked worktree — yield one handle
 // rather than two images. Duplicate images of one library split whatever process-
@@ -142,7 +159,7 @@ func Load(candidates []string, opts ...LoadOption) (*Library, error) {
 	for _, path := range candidates {
 		resolved, info, err := identify(path)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, &CandidateError{Path: path, Resolved: resolved, Err: err})
 			continue
 		}
 		if lib := findLoaded(info); lib != nil {
@@ -150,7 +167,7 @@ func Load(candidates []string, opts ...LoadOption) (*Library, error) {
 		}
 		handle, err := openLibrary(resolved, cfg)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", path, err))
+			errs = append(errs, &CandidateError{Path: path, Resolved: resolved, Err: err})
 			continue
 		}
 		lib := &Library{handle: handle, path: resolved, info: info}
@@ -195,7 +212,7 @@ func identify(path string) (string, os.FileInfo, error) {
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return "", nil, err
+		return resolved, nil, err
 	}
 	return resolved, info, nil
 }

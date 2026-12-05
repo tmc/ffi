@@ -6,6 +6,7 @@
 package ffitest
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,46 @@ func TestLoadNoCandidateReports(t *testing.T) {
 
 	if _, err := ffi.Load(nil); err == nil {
 		t.Error("Load with no candidates succeeded")
+	}
+}
+
+// TestLoadCandidateError checks that failed candidates are wrapped in
+// *ffi.CandidateError with both the caller-supplied Path and the symlink-resolved
+// Resolved path preserved for errors.As inspection.
+func TestLoadCandidateError(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "not-a-library.so")
+	if err := os.WriteFile(bad, []byte("not an elf or mach-o binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "alias.so")
+	if err := os.Symlink(bad, link); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	wantResolved, err := filepath.EvalSymlinks(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = ffi.Load([]string{link})
+	if err == nil {
+		t.Fatal("Load of invalid binary succeeded")
+	}
+	var ce *ffi.CandidateError
+	if !errors.As(err, &ce) {
+		t.Fatalf("errors.As(err, &CandidateError) = false for %T: %v", err, err)
+	}
+	if ce.Path != link {
+		t.Errorf("CandidateError.Path = %q, want %q", ce.Path, link)
+	}
+	if ce.Resolved != wantResolved {
+		t.Errorf("CandidateError.Resolved = %q, want %q", ce.Resolved, wantResolved)
+	}
+	if ce.Err == nil {
+		t.Error("CandidateError.Err is nil")
+	}
+	if errors.Unwrap(ce) != ce.Err {
+		t.Errorf("errors.Unwrap(ce) = %v, want %v", errors.Unwrap(ce), ce.Err)
 	}
 }
 
