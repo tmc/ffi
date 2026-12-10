@@ -100,6 +100,51 @@ func TestPatchApplies(t *testing.T) {
 	}
 }
 
+// TestPuregoV011PR539Patch verifies that the bundled purego#539 backport patch
+// applies cleanly with zero fuzz against v0.11.3 and assembles on both darwin
+// and linux arm64.
+func TestPuregoV011PR539Patch(t *testing.T) {
+	if testing.Short() {
+		t.Skip("ejects and assembles a module")
+	}
+	const ver = "v0.11.3"
+	mod := t.TempDir()
+	writeFile(t, filepath.Join(mod, "go.mod"),
+		"module example.com/patched\n\ngo 1.23\n\nrequire github.com/ebitengine/purego "+ver+"\n")
+	dl := exec.Command("go", "mod", "download", puregoPath)
+	dl.Dir = mod
+	if out, err := dl.CombinedOutput(); err != nil {
+		t.Fatalf("go mod download: %v\n%s", err, out)
+	}
+	patchDir := filepath.Join("patches", "purego-"+ver)
+
+	o := patchOptions(t, mod, patchDir)
+	o.puregoVersion = ver
+	if err := run(o); err != nil {
+		t.Fatalf("eject with %s: %v", patchDir, err)
+	}
+
+	got := readFile(t, filepath.Join(o.out, "vendor_sys_arm64.s"))
+	for _, want := range []string{
+		"MOVD PTR_ADDRESS(RSP), R2 // reload (R2 clobbered by call)",
+		"ADD  $STACK_SIZE, RSP",
+		"Patched with sys_arm64.s.patch",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("vendor_sys_arm64.s missing %q:\n%s", want, got)
+		}
+	}
+
+	for _, goos := range []string{"darwin", "linux"} {
+		cmd := exec.Command("go", "build", "-mod=mod", "./internal/ffi")
+		cmd.Dir = mod
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s/arm64 patched eject does not assemble: %v\n%s", goos, err, out)
+		}
+	}
+}
+
 // TestPatchContextMismatch is what the feature is for: when purego moves out from
 // under a patch, the eject fails instead of quietly emitting unpatched assembly or
 // landing the hunk somewhere that still assembles.
