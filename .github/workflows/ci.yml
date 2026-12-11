@@ -31,8 +31,28 @@ jobs:
           go-version: "1.25.x"
       - name: go vet
         run: go vet ./...
+      # cmd/ffi-eject is tested in its own job below (its tests drive both CGO
+      # modes internally and spawn sub-builds, so running it 4x in this matrix
+      # would be redundant).
       - name: go test
-        run: go test ./...
+        run: go test . ./calls ./ffitest ./internal/... ./cmd/ffi-gen ./cmd/ffi-callgen
+
+  # cmd/ffi-eject integration tests eject temporary modules, drive both CGO
+  # modes internally, and invoke the Unix `patch` tool.
+  ffi-eject:
+    name: ffi-eject (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: go test ./cmd/ffi-eject
+        run: go test ./cmd/ffi-eject
 
   # windows/amd64 uses the syscall.SyscallN path (call_windows_amd64.go). The
   # cc-based fixtures carry a unix-only build tag and are simply absent here, so no
@@ -47,8 +67,10 @@ jobs:
           go-version: "1.25.x"
       - name: go vet
         run: go vet ./...
+      # cmd/ffi-eject tests exercise Unix-only inline fixtures and invoke `patch`,
+      # so they run in the Unix ffi-eject job rather than on Windows.
       - name: go test
-        run: go test ./...
+        run: go test . ./calls ./ffitest ./internal/... ./cmd/ffi-gen ./cmd/ffi-callgen
 
   # windows/arm64 uses the same purego trampoline path as the Unix targets — this is
   # the leg that first exercises that extension on real hardware. The compiler-free
@@ -66,11 +88,11 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test
-        run: go test ./...
+        run: go test . ./calls ./ffitest ./internal/... ./cmd/ffi-gen ./cmd/ffi-callgen
 
-  # Self-lint: build ffivet from its own module and run it against the root package,
-  # the same check the README documents (ffivet ./...). A finding here means the
-  # repo's own code trips its pointer-liveness analyzer.
+  # Self-lint: test, vet, and build ffivet from its own module and run it against
+  # the root module, the same check the README documents (ffivet ./...). A finding
+  # here means the repo's own code trips its pointer-liveness analyzer.
   ffivet:
     name: ffivet self-lint
     runs-on: ubuntu-latest
@@ -82,6 +104,10 @@ jobs:
       # ffivet lives in its own module (cmd/ffivet/go.mod) so its x/tools dep does
       # not reach ffi's consumers, so it must be built from inside that module —
       # `go build ./cmd/ffivet` from the root module cannot see the package.
+      - name: go vet cmd/ffivet
+        run: go -C cmd/ffivet vet ./...
+      - name: go test cmd/ffivet
+        run: go -C cmd/ffivet test ./...
       - name: build ffivet
         run: go -C cmd/ffivet build -o "${{ runner.temp }}/ffivet" .
       - name: ffivet ./...

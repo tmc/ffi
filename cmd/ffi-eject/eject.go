@@ -644,7 +644,7 @@ func generateWrappers(src string, o options) (string, error) {
 	defer os.RemoveAll(outDir)
 
 	out := filepath.Join(outDir, "calls.go")
-	args := []string{"run", ".", "-o", out, "-pkg", o.pkg, "-ffi-import", ""}
+	args := []string{"run", "./cmd/ffi-callgen", "-o", out, "-pkg", o.pkg, "-ffi-import", ""}
 	if o.callgenConfig != "" {
 		configPath, err := filepath.Abs(o.callgenConfig)
 		if err != nil {
@@ -653,7 +653,7 @@ func generateWrappers(src string, o options) (string, error) {
 		args = append(args, "-config", configPath)
 	}
 	cmd := exec.Command("go", args...)
-	cmd.Dir = filepath.Join(src, "cmd", "ffi-callgen")
+	cmd.Dir = src
 	if outBytes, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("run ffi-callgen: %w\n%s", err, bytes.TrimSpace(outBytes))
 	}

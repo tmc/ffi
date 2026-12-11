@@ -71,9 +71,10 @@ stale address crashes with no Go diagnostic.
 
 ## Tools
 
-Each command is a nested module so tool dependencies (such as
-`golang.org/x/tools`) never enter the root module's dependency graph. Run them
-with `go -C cmd/<tool> run .` rather than `go run ./cmd/<tool>`.
+`cmd/ffi-eject`, `cmd/ffi-gen`, and `cmd/ffi-callgen` live in the root module
+and can be run directly (e.g. `go run ./cmd/ffi-eject`). `cmd/ffivet` is a
+nested module so its `golang.org/x/tools` dependency never enters the root
+module's dependency graph; run it from a checkout with `go -C cmd/ffivet run .`.
 
 - **`cmd/ffi-eject`**: ejects a self-contained copy of the bridge into a
   consumer's `internal/` package (the recommended consumption model), with
@@ -90,7 +91,7 @@ with `go -C cmd/<tool> run .` rather than `go run ./cmd/<tool>`.
   `-patch DIR`.
 
   ```sh
-  go -C cmd/ffi-eject run . -src . -mod ../consumer -o ../consumer/internal/ffi -pkg ffi
+  go run ./cmd/ffi-eject -src . -mod ../consumer -o ../consumer/internal/ffi -pkg ffi
   ```
 
 - **`cmd/ffi-gen`**: generates typed Go wrappers over `Call`/`CallFloat` from a
@@ -149,18 +150,3 @@ GOARCH=amd64 go test -c -o "$TMPDIR/ffitest.test" ./ffitest
 # linux/arm64 in Docker (requires docker / colima)
 PATH=$PWD/scripts:$PATH GOOS=linux GOARCH=arm64 go test ./...
 ```
-
-## Releasing ffi-eject
-
-Once the root module's `v0.1.0` tag is available, drop the local `replace` in
-`cmd/ffi-eject` and tag it separately:
-
-```sh
-cd cmd/ffi-eject
-GOWORK=off go mod edit -dropreplace=github.com/tmc/ffi
-GOWORK=off go get github.com/tmc/ffi@v0.1.0
-GOWORK=off go mod tidy
-go test ./... && go vet ./...
-```
-
-Commit the module update, then tag that commit `cmd/ffi-eject/v0.1.0`.

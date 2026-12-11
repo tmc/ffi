@@ -4,4 +4,4 @@
 // emitted.
 package calls
 
-//go:generate go run -C ../cmd/ffi-callgen . -o ../../calls/calls.go
+//go:generate go run ../cmd/ffi-callgen -o calls.go

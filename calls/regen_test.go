@@ -28,9 +28,9 @@ func TestGeneratedFileUpToDate(t *testing.T) {
 	}
 
 	out := filepath.Join(t.TempDir(), "calls.go")
-	// Mirror calls/gen.go's go:generate directive: run the generator from the
-	// cmd/ffi-callgen module and write to out.
-	cmd := exec.Command("go", "run", "-C", "../cmd/ffi-callgen", ".", "-o", out)
+	// Mirror calls/gen.go's go:generate directive: run cmd/ffi-callgen
+	// from the root module and write to out.
+	cmd := exec.Command("go", "run", "../cmd/ffi-callgen", "-o", out)
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("regenerate calls.go: %v\n%s", err, msg)
 	}

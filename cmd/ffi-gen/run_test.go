@@ -68,9 +68,8 @@ func main() {
 // integer registers and calls a C library through it. On darwin/arm64 that is
 // correct only if the wrapper passes the argument widths.
 //
-// The generated code imports github.com/tmc/ffi, which this module does not
-// depend on, so the test builds it in a temporary workspace with the enclosing
-// ffi checkout. It skips outside that checkout.
+// The test builds the generated code in a temporary workspace with the
+// enclosing ffi checkout. It skips outside that checkout.
 func TestRunStackArgs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a Go program")
