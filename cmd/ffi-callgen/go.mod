@@ -5,3 +5,7 @@
 module github.com/tmc/ffi/cmd/ffi-callgen
 
 go 1.25.0
+
+retract (
+	[v0.1.0, v0.1.1] // merged into root module github.com/tmc/ffi v0.2.0
+)
